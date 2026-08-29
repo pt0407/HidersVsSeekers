@@ -166,6 +166,56 @@ When blood hits a surface or a player walks through blood, it should physically 
 | `blood_pool_ground` | Ground puddle decal (grows over time) |
 | `blood_splash_particle` | Particle texture for splash effects |
 
+### Seeker Explosion on Round End (Story-Linked)
+
+When the round ends, the seeker **explodes** — their body is blown apart with limbs flying in different directions, accompanied by a massive blood spray. This ties into the game's storyline (the infection/curse reaches its climax and violently consumes the seeker).
+
+#### Trigger Conditions
+- **Hiders win** (time runs out): seeker explodes as the curse completes its cycle
+- **Seekers win** (all hiders eliminated): optional — could still explode as a "victory at a cost" moment, or only explode on hider win
+- Explosion happens **before** the round end screen/intermission
+
+#### Explosion Sequence
+1. **0.0s** — Seeker freezes in place, screen shakes for all nearby players
+2. **0.3s** — Bright flash + explosion sound at seeker's position
+3. **0.3s** — Seeker's character is destroyed and replaced with individual body parts:
+   - Head, Torso, LArm, RArm, LLeg, RLeg all become unanchored physical parts
+   - Each limb is launched in a random direction with upward velocity
+   - Limbs have random angular velocity (spinning)
+   - Limbs are affected by gravity and will land on the ground/floor
+4. **0.3s** — Massive blood spray:
+   - Large `ParticleEmitter` burst of blood particles at explosion point
+   - Blood particles are red, gravity-affected, spread in all directions
+   - Blood decals appear on nearby surfaces (ground, walls) where particles land
+5. **0.5s** — Blood pool forms on the ground where the seeker was standing
+6. **2.0s** — Scattered limbs settle on the ground, blood pool finishes growing
+7. **5.0s** — Round end announcement plays, then intermission begins
+
+#### Implementation Notes
+- On round end, before `endRound()` cleanup:
+  - For each alive seeker, call `explodeSeeker(player)`
+  - Detach all Motor6D joints (Neck, Left Shoulder, Right Shoulder, Left Hip, Right Hip)
+  - Convert each body part to an unanchored `Part` with `CanCollide = true`
+  - Apply `LinearVelocity` or `AssemblyLinearVelocity` to launch each limb outward
+  - Apply random `AngularVelocity` for tumbling
+  - Create `ParticleEmitter` at the explosion point for blood spray
+  - Create `Decal` on the ground beneath for the blood pool
+  - Play explosion sound (`Sound` with explosion audio asset)
+  - Add `Explosion` instance for visual effect (damage disabled)
+- Limbs should persist in the world during the round end screen, then be cleaned up during intermission
+- All players should see the explosion (server-side replication)
+- Camera shake for nearby players (within ~50 studs) via client-side effect
+
+#### Explosion Assets Needed
+| Asset | Purpose |
+|-------|---------|
+| `explosion_sound` | Explosion audio (muffled, visceral — not a cartoon boom) |
+| `blood_burst_particle` | Large blood spray particle texture |
+| `blood_pool_large` | Big blood pool decal for explosion site |
+| `seeker_explosion_flash` | Optional bright flash particle/effect |
+
+---
+
 ### Custom Animation Sets Needed
 All animations should be created in Roblox Animation Editor as keyframe animations and uploaded as assets:
 
