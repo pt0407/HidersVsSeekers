@@ -17,7 +17,6 @@ local Teams             = game:GetService("Teams")
 local Debris            = game:GetService("Debris")
 local Lighting          = game:GetService("Lighting")
 
--- References
 local TOOLS          = ServerStorage:WaitForChild("TOOLS")
 local Maps           = ServerStorage:WaitForChild("Maps")
 local abandonedCamp  = Maps:WaitForChild("AbandonedCamp")
@@ -28,36 +27,28 @@ local gameEvent      = ReplicatedStorage:WaitForChild("GameEvent")
 local adminAction    = ReplicatedStorage:WaitForChild("AdminAction")
 local mapVote        = ReplicatedStorage:WaitForChild("MapVote")
 
--- Weapon for seekers (hunting rifle - fits forest ranger theme)
 local SEEKER_WEAPON = "R700"
 
--- Config
-local ROUND_DURATION      = 120   -- 2m00s
-local SEEKER_FREEZE_TIME  = 15    -- seekers frozen for first 15s (infection phase)
-local CINEMATIC_DURATION  = 10    -- map flythrough camera duration
-local PING_INTERVAL       = 30    -- ping every 30s
-local PING_DURATION       = 3     -- highlight lasts 3s
-local INTERMISSION_TIME   = 10    -- seconds between rounds
-local SEEKER_RESPAWN_TIME = 3     -- seeker respawn delay
-local MIN_PLAYERS         = 2     -- minimum to start a round
+local ROUND_DURATION      = 120
+local SEEKER_FREEZE_TIME  = 15
+local CINEMATIC_DURATION  = 10
+local PING_INTERVAL       = 30
+local PING_DURATION       = 3
+local INTERMISSION_TIME   = 10
+local SEEKER_RESPAWN_TIME = 3
+local MIN_PLAYERS         = 2
 
--- Admins (by username)
-local ADMINS = {
-	"pt907",
-	"ptisaalt",
-}
+local ADMINS = { "pt907", "ptisaalt" }
 
--- State
 local roundActive   = false
 local roundTime      = 0
 local timeSincePing  = 0
-local seekerKills    = {}  -- [player] = kill count
-local testingMode    = false  -- OFF by default
+local seekerKills    = {}
+local testingMode    = false
 local mapLoaded      = false
 local originalLighting = {}
-local seekerFrozen   = false  -- whether seekers are currently frozen
+local seekerFrozen   = false
 
--- Map voting
 local MAP_OPTIONS = {
 	{name = "Abandoned Camp", isPlaceholder = false},
 	{name = "Placeholder Map 2", isPlaceholder = true},
@@ -66,59 +57,142 @@ local MAP_OPTIONS = {
 }
 local VOTING_DURATION = 15
 local votingActive   = false
-local currentVotes   = {}  -- [player] = optionIndex
+local currentVotes   = {}
 local voteCounts     = {0, 0, 0, 0}
 
--- Saved workspace objects (removed during map load, restored on unload)
 local savedWorkspaceObjects = {}
 
--- Forward declarations (needed by handleAdminAction)
-local endRound       -- forward declaration
-local startRound     -- forward declaration
-local pingAllPlayers -- forward declaration
+local endRound, startRound, pingAllPlayers
 
--- Prevent auto-respawn - we handle respawning manually
 Players.RespawnTime = 99999
 Players.CharacterAutoLoads = false
 
-----------------------------------------------------------------
--- R6 character loading (ACS requires R6, not R15)
-----------------------------------------------------------------
+local function applyPresetSkin(character, player)
+	-- Get the player's selected skin from CoinSystem cache
+	local skinSystem = sss:FindFirstChild("CoinSystem")
+	local selectedSkin = "John"
+	if skinSystem then
+		local skinQuery = ReplicatedStorage:FindFirstChild("SkinQuery")
+		if skinQuery then
+			local ok, result = pcall(function() return skinQuery:InvokeServer(player) end)
+			if ok and result then selectedSkin = result end
+		end
+	end
+
+	local skinConfig = require(ReplicatedStorage:FindFirstChild("SkinConfig"))
+	local skin = skinConfig.Skins[selectedSkin] or skinConfig.Skins[skinConfig.DefaultSkin]
+
+	-- Seekers on Abandoned Camp are forced to Ranger Silas (infected ranger)
+	if player.Team == seekersTeam and mapLoaded then
+		skin = skinConfig.Skins[skinConfig.SeekerSkin]
+	end
+
+	if skin.isRanger then
+		-- Build R6 ranger: apply ranger shirt/pants to R6 body
+		local shirt = character:FindFirstChildOfClass("Shirt")
+		if not shirt then
+			shirt = Instance.new("Shirt")
+			shirt.Parent = character
+		end
+		shirt.ShirtTemplate = "http://www.roblox.com/asset/?id=" .. skin.shirtId
+
+		local pants = character:FindFirstChildOfClass("Pants")
+		if not pants then
+			pants = Instance.new("Pants")
+			pants.Parent = character
+		end
+		pants.PantsTemplate = "http://www.roblox.com/asset/?id=" .. skin.pantsId
+
+		-- Apply body color
+		local bc = character:FindFirstChildOfClass("BodyColors")
+		if bc then
+			bc.HeadColor3 = skin.bodyColor
+			bc.TorsoColor3 = skin.bodyColor
+			bc.LeftArmColor3 = skin.bodyColor
+			bc.RightArmColor3 = skin.bodyColor
+			bc.LeftLegColor3 = Color3.fromRGB(34, 34, 34)
+			bc.RightLegColor3 = Color3.fromRGB(34, 34, 34)
+		end
+
+		-- Add ranger hat accessory
+		local hasHat = false
+		for _, child in ipairs(character:GetChildren()) do
+			if child:IsA("Accessory") and child.Name:match("Park Ranger") then
+				hasHat = true
+				break
+			end
+		end
+		if not hasHat then
+			local hat = Instance.new("Accessory")
+			hat.Name = "Park Ranger"
+			local handle = Instance.new("Part")
+			handle.Name = "Handle"
+			handle.Size = Vector3.new(2, 1, 2)
+			handle.Transparency = 0
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshId = "http://www.roblox.com/asset/?id=" .. skin.hatMeshId
+			mesh.TextureId = "http://www.roblox.com/asset/?id=" .. skin.hatTextureId
+			mesh.Parent = handle
+			handle.Parent = hat
+			hat.Parent = character
+		end
+	else
+		-- Use R6 model from Workspace.Character Models.Playable
+		local modelPath = skin.modelPath
+		if modelPath then
+			local model = game:GetService(modelPath:match("^(%w+)") or "Workspace")
+			for _, part in ipairs(modelPath:split(".")) do
+				if part ~= "Workspace" then
+					model = model:FindFirstChild(part)
+					if not model then break end
+				end
+			end
+			if model and model:IsA("Model") then
+				-- Copy appearance components from the preset model
+				for _, child in ipairs(model:GetChildren()) do
+					if child:IsA("Shirt") or child:IsA("Pants") or child:IsA("BodyColors") or child:IsA("Accessory") or child:IsA("CharacterMesh") then
+						-- Remove existing of same type
+						for _, existing in ipairs(character:GetChildren()) do
+							if existing.ClassName == child.ClassName and existing.Name == child.Name then
+								existing:Destroy()
+							end
+						end
+						child:Clone().Parent = character
+					end
+				end
+			end
+		end
+	end
+end
 
 local function loadCharacter(player)
-	-- Create an R6 character from the player's appearance
+	-- Create an R6 character from the player's appearance (base body)
 	local success, humanoidDescription = pcall(function()
 		return Players:GetHumanoidDescriptionFromUserId(player.UserId)
 	end)
 	if not success or not humanoidDescription then
-		-- Fallback: use default LoadCharacter (may be R15)
 		player:LoadCharacter()
 		return
 	end
-
 	local character = Players:CreateHumanoidModelFromDescription(humanoidDescription, Enum.HumanoidRigType.R6)
 	character.Name = player.Name
 
-	-- Inject StarterCharacterScripts (normally done by Roblox on auto-spawn)
+	-- Apply preset skin (overrides the default appearance)
+	local skinOk, skinErr = pcall(function() applyPresetSkin(character, player) end)
+	if not skinOk then warn("[SkinSystem] Error applying skin: " .. tostring(skinErr)) end
+
 	local starterCharacterScripts = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
 	if starterCharacterScripts then
 		for _, child in ipairs(starterCharacterScripts:GetChildren()) do
 			child:Clone().Parent = character
 		end
 	end
-
-	-- Note: CreateHumanoidModelFromDescription(R6) includes the default Animate script
-
-	-- Parent to workspace and assign to player
 	player.Character = character
 	character.Parent = workspace
-
-	-- Move to a team-appropriate spawn location
 	local humanoidRootPart = character:FindFirstChild("HumanoidRootPart")
 	if humanoidRootPart then
 		local spawnPoints = workspace:FindFirstChild("SpawnPoints")
 		local targetSpawn = nil
-
 		if spawnPoints then
 			if player.Team == seekersTeam then
 				targetSpawn = spawnPoints:FindFirstChild("SeekerSpawn")
@@ -134,21 +208,14 @@ local function loadCharacter(player)
 				end
 			end
 		end
-
-		-- Fallback to the original SpawnLocation (spectators / unassigned)
 		if not targetSpawn then
 			targetSpawn = workspace:FindFirstChildOfClass("SpawnLocation")
 		end
-
 		if targetSpawn then
 			humanoidRootPart.CFrame = targetSpawn.CFrame + Vector3.new(0, 5, 0)
 		end
 	end
 end
-
-----------------------------------------------------------------
--- Helpers
-----------------------------------------------------------------
 
 local function broadcast(event, data)
 	gameEvent:FireAllClients(event, data)
@@ -162,20 +229,12 @@ local function broadcastToTeam(team, event, data)
 	end
 end
 
-----------------------------------------------------------------
--- Map loading & atmosphere management
-----------------------------------------------------------------
-
 local function saveAtmosphere()
 	originalLighting = {
-		TimeOfDay = Lighting.TimeOfDay,
-		ClockTime = Lighting.ClockTime,
-		Ambient = Lighting.Ambient,
-		OutdoorAmbient = Lighting.OutdoorAmbient,
-		Brightness = Lighting.Brightness,
-		FogStart = Lighting.FogStart,
-		FogEnd = Lighting.FogEnd,
-		FogColor = Lighting.FogColor,
+		TimeOfDay = Lighting.TimeOfDay, ClockTime = Lighting.ClockTime,
+		Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient,
+		Brightness = Lighting.Brightness, FogStart = Lighting.FogStart,
+		FogEnd = Lighting.FogEnd, FogColor = Lighting.FogColor,
 		ExposureCompensation = Lighting.ExposureCompensation,
 		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
 		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
@@ -183,17 +242,12 @@ local function saveAtmosphere()
 	local atmosphere = Lighting:FindFirstChild("Atmosphere")
 	if atmosphere then
 		originalLighting.Atmosphere = {
-			Density = atmosphere.Density,
-			Color = atmosphere.Color,
-			Decay = atmosphere.Decay,
-			Glare = atmosphere.Glare,
-			Haze = atmosphere.Haze,
+			Density = atmosphere.Density, Color = atmosphere.Color,
+			Decay = atmosphere.Decay, Glare = atmosphere.Glare, Haze = atmosphere.Haze,
 		}
 	end
 	local sunRays = Lighting:FindFirstChild("SunRays")
-	if sunRays then
-		originalLighting.SunRaysIntensity = sunRays.Intensity
-	end
+	if sunRays then originalLighting.SunRaysIntensity = sunRays.Intensity end
 end
 
 local function applyNightAtmosphere()
@@ -217,9 +271,7 @@ local function applyNightAtmosphere()
 		atmosphere.Haze = 3
 	end
 	local sunRays = Lighting:FindFirstChild("SunRays")
-	if sunRays then
-		sunRays.Intensity = 0
-	end
+	if sunRays then sunRays.Intensity = 0 end
 end
 
 local function restoreAtmosphere()
@@ -246,16 +298,12 @@ local function restoreAtmosphere()
 	end
 	if originalLighting.SunRaysIntensity then
 		local sunRays = Lighting:FindFirstChild("SunRays")
-		if sunRays then
-			sunRays.Intensity = originalLighting.SunRaysIntensity
-		end
+		if sunRays then sunRays.Intensity = originalLighting.SunRaysIntensity end
 	end
 end
 
 local function loadMap()
 	if mapLoaded then return end
-
-	-- Save and remove all unrelated workspace objects
 	savedWorkspaceObjects = {}
 	for _, child in ipairs(workspace:GetChildren()) do
 		if not child:IsA("Camera") and not child:IsA("Terrain") then
@@ -263,15 +311,10 @@ local function loadMap()
 			child.Parent = ServerStorage
 		end
 	end
-
 	local mapTemplate = abandonedCamp:FindFirstChild("Abandoned Camp Map")
-	if mapTemplate then
-		mapTemplate:Clone().Parent = workspace
-	end
+	if mapTemplate then mapTemplate:Clone().Parent = workspace end
 	local spawnTemplate = abandonedCamp:FindFirstChild("SpawnPoints")
-	if spawnTemplate then
-		spawnTemplate:Clone().Parent = workspace
-	end
+	if spawnTemplate then spawnTemplate:Clone().Parent = workspace end
 	saveAtmosphere()
 	applyNightAtmosphere()
 	mapLoaded = true
@@ -285,30 +328,19 @@ local function unloadMap()
 	if map then map:Destroy() end
 	local sp = workspace:FindFirstChild("SpawnPoints")
 	if sp then sp:Destroy() end
-
-	-- Restore saved workspace objects
 	for _, obj in ipairs(savedWorkspaceObjects) do
-		if obj.Parent then
-			obj.Parent = workspace
-		end
+		if obj.Parent then obj.Parent = workspace end
 	end
 	savedWorkspaceObjects = {}
-
 	restoreAtmosphere()
 	mapLoaded = false
 	broadcast("mapUnloaded", "AbandonedCamp")
 	print("[HiderSeeker] Map unloaded: Abandoned Camp")
 end
 
-----------------------------------------------------------------
--- Admin helpers
-----------------------------------------------------------------
-
 local function isAdmin(player)
 	for _, name in ipairs(ADMINS) do
-		if player.Name:lower() == name:lower() then
-			return true
-		end
+		if player.Name:lower() == name:lower() then return true end
 	end
 	return false
 end
@@ -319,10 +351,7 @@ end
 
 local function switchTeam(player, teamName)
 	local team = Teams:FindFirstChild(teamName)
-	if not team then
-		sendToPlayer(player, "Invalid team: " .. tostring(teamName))
-		return
-	end
+	if not team then sendToPlayer(player, "Invalid team: " .. tostring(teamName)) return end
 	player.Team = team
 	player:SetAttribute("OutForRound", false)
 	loadCharacter(player)
@@ -331,11 +360,7 @@ end
 
 local function giveWeapon(player, weaponName)
 	local toolTemplate = TOOLS:FindFirstChild(weaponName)
-	if not toolTemplate then
-		sendToPlayer(player, "Weapon not found: " .. tostring(weaponName))
-		return
-	end
-	-- Clear existing tools
+	if not toolTemplate then sendToPlayer(player, "Weapon not found: " .. tostring(weaponName)) return end
 	if player.Backpack then
 		for _, t in ipairs(player.Backpack:GetChildren()) do
 			if t:IsA("Tool") then t:Destroy() end
@@ -348,8 +373,6 @@ local function giveWeapon(player, weaponName)
 	end
 	local newTool = toolTemplate:Clone()
 	newTool.Parent = player.Backpack
-
-	-- Attach a flashlight to the player's head (ACS guns don't have Handle parts)
 	if player.Character then
 		local head = player.Character:FindFirstChild("Head")
 		if head then
@@ -375,139 +398,68 @@ end
 
 local function handleAdminAction(player, action, arg, arg2)
 	if not isAdmin(player) then return end
-
 	if action == "testingmode" then
 		testingMode = not testingMode
 		local state = testingMode and "ON" or "OFF"
 		broadcast("notification", "Testing mode: " .. state)
-		print("[HiderSeeker] Testing mode " .. state .. " by " .. player.Name)
-
 	elseif action == "team" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		if not arg then return end
 		local teamName = arg:lower()
-		if teamName == "hiders" or teamName == "hider" then
-			switchTeam(player, "Hiders")
-		elseif teamName == "seekers" or teamName == "seeker" then
-			switchTeam(player, "Seekers")
-		elseif teamName == "spectators" or teamName == "spectator" or teamName == "spec" then
-			switchTeam(player, "Spectators")
-		else
-			sendToPlayer(player, "Unknown team.")
-		end
-
+		if teamName == "hiders" or teamName == "hider" then switchTeam(player, "Hiders")
+		elseif teamName == "seekers" or teamName == "seeker" then switchTeam(player, "Seekers")
+		elseif teamName == "spectators" or teamName == "spectator" or teamName == "spec" then switchTeam(player, "Spectators")
+		else sendToPlayer(player, "Unknown team.") end
 	elseif action == "setteam" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		local targetName = arg
 		local teamName = arg2
 		if not targetName or not teamName then return end
 		local targetPlayer
 		for _, p in ipairs(Players:GetPlayers()) do
-			if p.Name:lower() == targetName:lower() then
-				targetPlayer = p
-				break
-			end
+			if p.Name:lower() == targetName:lower() then targetPlayer = p break end
 		end
-		if not targetPlayer then
-			sendToPlayer(player, "Player not found: " .. tostring(targetName))
-			return
-		end
+		if not targetPlayer then sendToPlayer(player, "Player not found: " .. tostring(targetName)) return end
 		local tn = teamName:lower()
-		if tn == "hiders" or tn == "hider" then
-			switchTeam(targetPlayer, "Hiders")
-			sendToPlayer(player, targetPlayer.Name .. " set to Hiders")
-		elseif tn == "seekers" or tn == "seeker" then
-			switchTeam(targetPlayer, "Seekers")
-			sendToPlayer(player, targetPlayer.Name .. " set to Seekers")
-		elseif tn == "spectators" or tn == "spectator" or tn == "spec" then
-			switchTeam(targetPlayer, "Spectators")
-			sendToPlayer(player, targetPlayer.Name .. " set to Spectators")
-		else
-			sendToPlayer(player, "Unknown team: " .. teamName)
-		end
-
+		if tn == "hiders" or tn == "hider" then switchTeam(targetPlayer, "Hiders") sendToPlayer(player, targetPlayer.Name .. " set to Hiders")
+		elseif tn == "seekers" or tn == "seeker" then switchTeam(targetPlayer, "Seekers") sendToPlayer(player, targetPlayer.Name .. " set to Seekers")
+		elseif tn == "spectators" or tn == "spectator" or tn == "spec" then switchTeam(targetPlayer, "Spectators") sendToPlayer(player, targetPlayer.Name .. " set to Spectators")
+		else sendToPlayer(player, "Unknown team: " .. teamName) end
 	elseif action == "give" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		if not arg then return end
 		giveWeapon(player, arg)
-
 	elseif action == "startround" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
-		if roundActive then
-			sendToPlayer(player, "A round is already active.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
+		if roundActive then sendToPlayer(player, "A round is already active.") return end
 		sendToPlayer(player, "Starting round...")
 		startRound()
-
 	elseif action == "endround" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
-		if not roundActive then
-			sendToPlayer(player, "No active round to end.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
+		if not roundActive then sendToPlayer(player, "No active round to end.") return end
 		endRound("Round ended by admin.")
-
 	elseif action == "respawn" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		loadCharacter(player)
 		sendToPlayer(player, "Respawning...")
-
 	elseif action == "ping" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		pingAllPlayers()
-
 	elseif action == "loadmap" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		loadMap()
 		sendToPlayer(player, "Map loaded.")
-
 	elseif action == "unloadmap" then
-		if not testingMode then
-			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
-			return
-		end
+		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		unloadMap()
 		sendToPlayer(player, "Map unloaded.")
 	end
 end
 
-----------------------------------------------------------------
--- Team & alive helpers
-----------------------------------------------------------------
-
 local function getAliveHiders()
 	local alive = {}
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p.Team == hidersTeam
-			and p.Character
-			and p.Character:FindFirstChild("Humanoid")
-			and p.Character.Humanoid.Health > 0
-		then
+		if p.Team == hidersTeam and p.Character and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health > 0 then
 			table.insert(alive, p)
 		end
 	end
@@ -517,20 +469,12 @@ end
 local function getAliveSeekers()
 	local alive = {}
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p.Team == seekersTeam
-			and p.Character
-			and p.Character:FindFirstChild("Humanoid")
-			and p.Character.Humanoid.Health > 0
-		then
+		if p.Team == seekersTeam and p.Character and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health > 0 then
 			table.insert(alive, p)
 		end
 	end
 	return alive
 end
-
-----------------------------------------------------------------
--- Seeker weapon management
-----------------------------------------------------------------
 
 local function clearTools(player)
 	if player.Backpack then
@@ -548,14 +492,9 @@ end
 local function giveSeekerWeapon(player)
 	local toolTemplate = TOOLS:FindFirstChild(SEEKER_WEAPON)
 	if not toolTemplate then return end
-
 	clearTools(player)
-
 	local newTool = toolTemplate:Clone()
 	newTool.Parent = player.Backpack
-
-	-- Attach a flashlight to the player's head (ACS guns don't have Handle parts,
-	-- so we attach the light to the character instead)
 	if player.Character then
 		local head = player.Character:FindFirstChild("Head")
 		if head then
@@ -573,40 +512,24 @@ local function giveSeekerWeapon(player)
 			end
 		end
 	end
-
 	if player.Character and player.Character:FindFirstChild("Humanoid") then
 		player.Character.Humanoid:EquipTool(newTool)
 	end
-
-	-- Seekers cannot unequip - force re-equip
 	newTool.Unequipped:Connect(function()
 		task.wait(0.1)
-		if newTool.Parent == player.Backpack
-			and player.Character
-			and player.Character:FindFirstChild("Humanoid")
-			and player.Character.Humanoid.Health > 0
-		then
+		if newTool.Parent == player.Backpack and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
 			player.Character.Humanoid:EquipTool(newTool)
 		end
 	end)
 end
 
-----------------------------------------------------------------
--- Seeker freeze management
-----------------------------------------------------------------
-
 local function freezeSeekers()
 	seekerFrozen = true
 	broadcastToTeam(seekersTeam, "seekerFreeze", true)
-	-- Also set WalkSpeed to 0 server-side as backup
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p.Team == seekersTeam and p.Character then
 			local hum = p.Character:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum.WalkSpeed = 0
-				hum.JumpPower = 0
-				hum.JumpHeight = 0
-			end
+			if hum then hum.WalkSpeed = 0 hum.JumpPower = 0 hum.JumpHeight = 0 end
 		end
 	end
 end
@@ -614,67 +537,42 @@ end
 local function unfreezeSeekers()
 	seekerFrozen = false
 	broadcastToTeam(seekersTeam, "seekerUnfreeze", true)
-	-- Restore WalkSpeed server-side
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p.Team == seekersTeam and p.Character then
 			local hum = p.Character:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum.WalkSpeed = 16
-				hum.JumpPower = 50
-				hum.JumpHeight = 7.2
-			end
+			if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 hum.JumpHeight = 7.2 end
 		end
 	end
 end
 
-----------------------------------------------------------------
--- Ping system
-----------------------------------------------------------------
-
 pingAllPlayers = function()
 	for _, player in ipairs(Players:GetPlayers()) do
-		if player.Character
-			and player.Character:FindFirstChild("Humanoid")
-			and player.Character.Humanoid.Health > 0
-		then
+		if player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
 			local old = player.Character:FindFirstChild("PingHighlight")
 			if old then old:Destroy() end
-
 			local highlight = Instance.new("Highlight")
 			highlight.Name = "PingHighlight"
-			highlight.FillColor = (player.Team == hidersTeam)
-				and Color3.new(0, 1, 0)
-				or  Color3.new(1, 0, 0)
+			highlight.FillColor = (player.Team == hidersTeam) and Color3.new(0, 1, 0) or Color3.new(1, 0, 0)
 			highlight.OutlineColor = Color3.new(1, 1, 1)
 			highlight.FillTransparency = 0.5
 			highlight.OutlineTransparency = 0
 			highlight.Parent = player.Character
-
 			Debris:AddItem(highlight, PING_DURATION)
 		end
 	end
 	broadcast("notification", "PING! Player locations revealed!")
 end
 
-----------------------------------------------------------------
--- Round flow
-----------------------------------------------------------------
-
 local function assignTeams()
 	local allPlayers = Players:GetPlayers()
 	local numPlayers = #allPlayers
-
-	-- 1 seeker per 4 players, min 1, max 3
 	local numSeekers = math.clamp(math.floor(numPlayers / 4), 1, 3)
-
-	-- Shuffle player list
 	local shuffled = {}
 	for _, p in ipairs(allPlayers) do table.insert(shuffled, p) end
 	for i = #shuffled, 2, -1 do
 		local j = math.random(i)
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 	end
-
 	for i = 1, numSeekers do
 		local p = shuffled[i]
 		p.Team = seekersTeam
@@ -687,27 +585,19 @@ end
 
 local function setupPlayer(player)
 	if player:GetAttribute("OutForRound") then return end
-
 	if player.Team == seekersTeam then
 		giveSeekerWeapon(player)
-		-- If seekers are currently frozen, re-freeze this player
 		if seekerFrozen then
 			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum.WalkSpeed = 0
-				hum.JumpPower = 0
-				hum.JumpHeight = 0
-			end
+			if hum then hum.WalkSpeed = 0 hum.JumpPower = 0 hum.JumpHeight = 0 end
 			gameEvent:FireClient(player, "seekerFreeze", true)
 		end
 	elseif player.Team == hidersTeam then
 		clearTools(player)
-		-- Hiders have 120 HP so they survive 3 gunshots
 		if player.Character and player.Character:FindFirstChild("Humanoid") then
 			player.Character.Humanoid.MaxHealth = 120
 			player.Character.Humanoid.Health = 120
 		end
-		-- Give hiders a flashlight and force-equip it
 		local flashlight = TOOLS:FindFirstChild("Flashlight")
 		if flashlight then
 			local newFlashlight = flashlight:Clone()
@@ -715,14 +605,9 @@ local function setupPlayer(player)
 			if player.Character and player.Character:FindFirstChild("Humanoid") then
 				player.Character.Humanoid:EquipTool(newFlashlight)
 			end
-			-- Force re-equip if unequipped
 			newFlashlight.Unequipped:Connect(function()
 				task.wait(0.1)
-				if newFlashlight.Parent == player.Backpack
-					and player.Character
-					and player.Character:FindFirstChild("Humanoid")
-					and player.Character.Humanoid.Health > 0
-				then
+				if newFlashlight.Parent == player.Backpack and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
 					player.Character.Humanoid:EquipTool(newFlashlight)
 				end
 			end)
@@ -733,29 +618,19 @@ end
 local function onPlayerDied(player, character)
 	local humanoid = character:FindFirstChild("Humanoid")
 	if not humanoid then return end
-
-	-- Find killer from ACS creator tag
 	local killerTag = humanoid:FindFirstChild("creator")
 	local killer = killerTag and killerTag.Value
-
 	if player.Team == hidersTeam then
-		-- Hider is out for the round
 		player:SetAttribute("OutForRound", true)
 		broadcast("notification", player.Name .. " has been eliminated!")
-
 		if #getAliveHiders() == 0 and not testingMode then
 			endRound("Seekers Win! All hiders eliminated!")
 		end
-
-		-- Leave corpse, move to spectators
 		player.Team = spectatorsTeam
-
 	elseif player.Team == seekersTeam then
 		if testingMode then
-			-- In testing mode: leave corpse, move to spectators
 			player.Team = spectatorsTeam
 		else
-			-- In normal mode: respawn seeker after delay
 			task.delay(SEEKER_RESPAWN_TIME, function()
 				if roundActive and player.Team == seekersTeam and not player:GetAttribute("OutForRound") then
 					loadCharacter(player)
@@ -765,75 +640,48 @@ local function onPlayerDied(player, character)
 	end
 end
 
-----------------------------------------------------------------
--- Map voting
-----------------------------------------------------------------
-
-local startVoting  -- forward declaration
+local startVoting
 
 startRound = function()
 	roundActive   = true
 	roundTime     = ROUND_DURATION
 	timeSincePing = 0
-
-	-- Load the map before spawning players
 	loadMap()
-
-	-- In testing mode, keep current team assignments
-	if not testingMode then
-		assignTeams()
-	end
-
-	-- Spawn all players
+	if not testingMode then assignTeams() end
 	for _, player in ipairs(Players:GetPlayers()) do
 		player:SetAttribute("OutForRound", false)
 		loadCharacter(player)
 	end
-
-	task.wait(1)  -- wait for characters to load
-
+	task.wait(1)
 	for _, player in ipairs(Players:GetPlayers()) do
 		setupPlayer(player)
 	end
-
 	broadcast("mapAnnouncement", "Abandoned Camp")
-
-	-- === SEEKER FREEZE + INFECTION PHASE ===
-	-- Freeze seekers for first 15 seconds (2:00 to 1:45)
-	-- During this time, infection animation plays for seekers
 	freezeSeekers()
 	broadcastToTeam(seekersTeam, "infectionStart", SEEKER_FREEZE_TIME)
 	broadcast("notification", "Seekers are being infected! Hiders, find your spots!")
-
-	-- Round timer loop
 	task.spawn(function()
 		while roundActive and roundTime > 0 do
 			local mins = math.floor(roundTime / 60)
 			local secs = roundTime % 60
 			broadcast("timer", string.format("Time: %d:%02d", mins, secs))
-
-			-- Unfreeze seekers when freeze time is over
 			if seekerFrozen and (ROUND_DURATION - roundTime) >= SEEKER_FREEZE_TIME then
 				unfreezeSeekers()
 				broadcastToTeam(seekersTeam, "infectionEnd", true)
 				broadcast("notification", "Seekers unleashed! Find the hiders!")
 			end
-
 			timeSincePing = timeSincePing + 1
 			if timeSincePing >= PING_INTERVAL then
 				timeSincePing = 0
 				pingAllPlayers()
 			end
-
 			task.wait(1)
 			roundTime = roundTime - 1
-
 			if #getAliveHiders() == 0 and not testingMode then
 				endRound("Seekers Win! All hiders eliminated!")
 				return
 			end
 		end
-
 		if roundActive then
 			endRound("Hiders Win! Time ran out!")
 		end
@@ -841,75 +689,46 @@ startRound = function()
 end
 
 startVoting = function()
-	-- Wait for enough players
 	while #Players:GetPlayers() < MIN_PLAYERS do
 		broadcast("timer", "Waiting for players...")
 		task.wait(1)
 	end
-
 	votingActive = true
 	currentVotes = {}
 	voteCounts = {0, 0, 0, 0}
-
 	local optionNames = {}
 	for _, opt in ipairs(MAP_OPTIONS) do
 		table.insert(optionNames, opt.name)
 	end
-
 	broadcast("votingStart", {options = optionNames, duration = VOTING_DURATION})
 	print("[HiderSeeker] Voting started")
-
 	for i = VOTING_DURATION, 1, -1 do
 		if not votingActive then return end
 		broadcast("votingTimer", i)
 		task.wait(1)
 	end
-
 	votingActive = false
-
-	-- Determine winner (most votes; tie goes to lowest index)
 	local maxVotes = -1
 	local winnerIndex = 1
 	for i, count in ipairs(voteCounts) do
-		if count > maxVotes then
-			maxVotes = count
-			winnerIndex = i
-		end
+		if count > maxVotes then maxVotes = count winnerIndex = i end
 	end
-
-	-- If nobody voted, default to option 1 (Abandoned Camp)
-	if maxVotes <= 0 then
-		winnerIndex = 1
-	end
-
+	if maxVotes <= 0 then winnerIndex = 1 end
 	local winner = MAP_OPTIONS[winnerIndex]
 	print("[HiderSeeker] Vote winner: " .. winner.name .. " (" .. maxVotes .. " votes)")
-
 	if winner.isPlaceholder then
 		broadcast("votingEnd", {winner = winner.name, restart = true})
 		task.wait(3)
-		startVoting()  -- Restart voting
+		startVoting()
 	else
 		broadcast("votingEnd", {winner = winner.name, restart = false})
-
-		-- === CINEMATIC PHASE ===
-		-- Load the map first, then broadcast cinematicStart so clients can
-		-- fly their camera around the map for CINEMATIC_DURATION seconds
-		task.wait(2)  -- let voting result display
-
+		task.wait(2)
 		loadMap()
-
-		-- Broadcast cinematic start to all clients
 		broadcast("cinematicStart", winner.name)
 		print("[HiderSeeker] Cinematic started for: " .. winner.name)
-
-		-- Wait for cinematic duration
 		task.wait(CINEMATIC_DURATION)
-
-		-- End cinematic and start the round (spawn players)
 		broadcast("cinematicEnd", true)
 		print("[HiderSeeker] Cinematic ended, starting round")
-
 		startRound()
 	end
 end
@@ -917,56 +736,54 @@ end
 endRound = function(message)
 	if not roundActive then return end
 	roundActive = false
-
-	-- Unfreeze seekers and stop infection if active
 	if seekerFrozen then
 		unfreezeSeekers()
 		broadcastToTeam(seekersTeam, "infectionEnd", true)
 	end
 
+	-- Award coins to winners
+	local isSeekerWin = message:match("Seekers Win")
+	local isHiderWin = message:match("Hiders Win")
+	local coinSystem = sss:FindFirstChild("CoinSystem")
+	if coinSystem then
+		local awardEvent = coinSystem:FindFirstChild("AwardCoins")
+		if awardEvent then
+			for _, p in ipairs(Players:GetPlayers()) do
+				if isHiderWin and p.Team == hidersTeam and not p:GetAttribute("OutForRound") then
+					awardEvent:Fire(p, 10)  -- 10 coins for hider win
+					broadcast("notification", p.Name .. " earned 10 coins!")
+				elseif isSeekerWin and p.Team == seekersTeam then
+					awardEvent:Fire(p, 25)  -- 25 coins for seeker win
+					broadcast("notification", p.Name .. " earned 25 coins!")
+				end
+			end
+		end
+	end
+
 	broadcast("roundEnd", message)
 	print("[HiderSeeker] " .. message)
-
-	task.wait(5)  -- show results for 5 seconds
-
-	-- Unload the map so players respawn at the default spawn
+	task.wait(5)
 	unloadMap()
-
-	-- Reset everyone to spectators
 	for _, player in ipairs(Players:GetPlayers()) do
 		player:SetAttribute("OutForRound", false)
 		player.Team = spectatorsTeam
 		seekerKills[player] = 0
 		loadCharacter(player)
 	end
-
-	-- Intermission
 	for i = INTERMISSION_TIME, 1, -1 do
 		broadcast("timer", "Next vote in " .. i .. "...")
 		task.wait(1)
 	end
-
-	-- Start voting for the next map
 	startVoting()
 end
-
-----------------------------------------------------------------
--- Player connections
-----------------------------------------------------------------
 
 local function onPlayerAdded(player)
 	player:SetAttribute("OutForRound", false)
 	player.Team = spectatorsTeam
-
-	-- Spawn the player (CharacterAutoLoads is disabled)
 	loadCharacter(player)
-
 	player.CharacterAdded:Connect(function(character)
 		local humanoid = character:WaitForChild("Humanoid")
-		humanoid.Died:Connect(function()
-			onPlayerDied(player, character)
-		end)
-
+		humanoid.Died:Connect(function() onPlayerDied(player, character) end)
 		if roundActive or testingMode then
 			task.wait(0.5)
 			setupPlayer(player)
@@ -974,57 +791,30 @@ local function onPlayerAdded(player)
 	end)
 end
 
--- Setup existing players
-for _, player in ipairs(Players:GetPlayers()) do
-	onPlayerAdded(player)
-end
-
+for _, player in ipairs(Players:GetPlayers()) do onPlayerAdded(player) end
 Players.PlayerAdded:Connect(onPlayerAdded)
-
 Players.PlayerRemoving:Connect(function(player)
 	seekerKills[player] = nil
 	if roundActive then
-		if #getAliveHiders() == 0 then
-			endRound("Seekers Win! All hiders eliminated!")
-		elseif #getAliveSeekers() == 0 then
-			endRound("Hiders Win! All seekers left!")
-		end
+		if #getAliveHiders() == 0 then endRound("Seekers Win! All hiders eliminated!")
+		elseif #getAliveSeekers() == 0 then endRound("Hiders Win! All seekers left!") end
 	end
 end)
-
-----------------------------------------------------------------
--- Map vote handler
-----------------------------------------------------------------
 
 mapVote.OnServerEvent:Connect(function(player, optionIndex)
 	if not votingActive then return end
 	if typeof(optionIndex) ~= "number" then return end
 	if optionIndex < 1 or optionIndex > #MAP_OPTIONS then return end
-
-	-- Remove old vote
 	local oldVote = currentVotes[player]
-	if oldVote then
-		voteCounts[oldVote] = voteCounts[oldVote] - 1
-	end
-
-	-- Record new vote
+	if oldVote then voteCounts[oldVote] = voteCounts[oldVote] - 1 end
 	currentVotes[player] = optionIndex
 	voteCounts[optionIndex] = voteCounts[optionIndex] + 1
-
 	broadcast("votingUpdate", voteCounts)
 end)
-
-----------------------------------------------------------------
--- Admin RemoteEvent handler
-----------------------------------------------------------------
 
 adminAction.OnServerEvent:Connect(function(player, action, arg, arg2)
 	handleAdminAction(player, action, arg, arg2)
 end)
-
-----------------------------------------------------------------
--- Boot the game loop
-----------------------------------------------------------------
 
 task.wait(2)
 if testingMode then
