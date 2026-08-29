@@ -111,6 +111,61 @@ MeleeWeapon = {
 - Corpse emits blood particles for a short duration
 - Corpse despawns after round ends
 
+### Preset Skins (Forced Appearance)
+- All players are forced into a **preset skin** — no custom avatars
+- This ensures everyone looks the same (or team-specific) and simplifies the blood stain system since we control the exact body part textures
+- Implemented via `HumanoidDescription` override in `loadCharacter`:
+  - Create a fixed `HumanoidDescription` with preset shirt, pants, face, body colors, accessories
+  - Pass it to `Players:CreateHumanoidModelFromDescription()` instead of fetching from the player's UserId
+  - Hiders and Seekers can have different preset skins (e.g. hiders wear civilian clothes, seekers wear ranger uniforms)
+- Players cannot change their appearance mid-game since we bypass their saved avatar
+
+### Blood Splash Physics & Staining
+
+When blood hits a surface or a player walks through blood, it should physically splash and stain the avatar.
+
+#### Blood Puddles
+- When a hider is injured or dies, a **blood puddle** forms on the ground beneath them
+- Puddle is a flat decal/part on the ground that grows over 2-3 seconds
+- Puddle persists for the rest of the round (or fades after 30-60 seconds)
+- Multiple puddles can overlap and merge visually
+
+#### Avatar Blood Staining
+- When a player **walks through or stands in a blood puddle**, blood splashes onto their avatar
+- Blood appears as **decals overlaid on the body parts** (since we use preset skins, we know the exact textures and can layer blood on top)
+- Stains accumulate:
+  - Feet/legs get blood first (walking through puddle)
+  - Body gets splattered if standing in puddle (splash particles)
+  - Arms get blood if crawling through puddle
+- Blood stains are **persistent** for the round — they don't wash off
+- Other players can see the blood stains (replicated via server-side decals or client-side effects)
+
+#### Blood Splash Particles
+- When a player steps in a puddle, emit a burst of blood particles upward
+- Particles are red, small, gravity-affected
+- Particles can land on nearby surfaces and create small blood decals
+- Splash intensity based on movement speed (sprinting through = bigger splash)
+
+#### Implementation Notes
+- Blood puddles: `Decal` on a thin `Part` anchored to the floor, or `Texture` on the terrain
+- Blood stains on avatar: `Decal` instances parented to body parts (Torso, Head, LArm, RArm, LLeg, RLeg)
+  - Front and back decals for each part (6 parts x 2 sides = 12 possible stain locations)
+  - Use a blood splatter texture with transparency
+  - Layer multiple decals for accumulated staining
+- Splash particles: `ParticleEmitter` with blood color, gravity, short lifetime
+- Detection: `Touched` event on puddle parts, or distance check in a heartbeat loop
+- Since preset skins are used, blood decal textures can be pre-made to match the known body part shapes
+- Blood stains should be **client-side only** for performance (each client sees their own and others' stains via server replication of stain data)
+
+#### Blood Stain Texture Assets Needed
+| Asset | Purpose |
+|-------|---------|
+| `blood_splatter_small` | Light blood splatter (feet, hands) |
+| `blood_splatter_large` | Heavy blood coverage (crawling through puddle) |
+| `blood_drip` | Dripping blood pattern (vertical surfaces) |
+| `blood_pool_ground` | Ground puddle decal (grows over time) |
+| `blood_splash_particle` | Particle texture for splash effects |
+
 ### Custom Animation Sets Needed
 All animations should be created in Roblox Animation Editor as keyframe animations and uploaded as assets:
 
