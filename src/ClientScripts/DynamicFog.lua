@@ -1,9 +1,12 @@
 --[[
 	DynamicFog - Per-player fog that changes as the player moves.
-	
-	Base visibility is limited. Getting near a campfire (bonfire) extends it.
-	Equipping a torch also extends it. Both effects stack.
-	
+
+	Base visibility is very limited (dark, misty night).
+	Getting near a campfire (bonfire) slightly extends it.
+	Equipping a torch or seeker gun flashlight extends it more.
+	Firing a gun briefly illuminates the area (muzzle flash).
+
+	Fog color is dark grey to blend with the night atmosphere.
 	This script only runs while the Abandoned Camp map is loaded.
 	Lighting changes on the client are local to that client, so each player
 	gets their own fog distance without affecting anyone else.
@@ -18,18 +21,21 @@ local Workspace       = game:GetService("Workspace")
 local gameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 
 -- Fog configuration (values in studs)
-local BASE_VISIBILITY    = 35   -- how far a player can see with no torch and no campfire nearby
-local TORCH_BOOST        = 50   -- extra visibility when a torch is equipped
-local GUN_LIGHT_BOOST    = 60   -- extra visibility when a seeker's gun flashlight is equipped
-local CAMPFIRE_RANGE     = 80   -- how close to a campfire before it starts helping
-local CAMPFIRE_MAX_BOOST = 80   -- max boost when standing right next to a campfire
-local MAX_VISIBILITY     = 250  -- hard cap so the fog never fully disappears
-local SMOOTH_SPEED       = 6    -- how quickly the fog distance adjusts (higher = snappier)
+local BASE_VISIBILITY    = 25   -- how far a player can see with no torch and no campfire nearby
+local TORCH_BOOST        = 35   -- extra visibility when a torch is equipped
+local GUN_LIGHT_BOOST    = 50   -- extra visibility when a seeker's gun flashlight is equipped
+local CAMPFIRE_RANGE     = 50   -- how close to a campfire before it starts helping
+local CAMPFIRE_MAX_BOOST = 40   -- max boost when standing right next to a campfire
+local MUZZLE_FLASH_BOOST = 80   -- temporary visibility boost when a gun is fired
+local MUZZLE_FLASH_TIME  = 0.4  -- how long the muzzle flash boost lasts (seconds)
+local MAX_VISIBILITY     = 200  -- hard cap so the fog never fully disappears
+local SMOOTH_SPEED       = 8    -- how quickly the fog distance adjusts (higher = snappier)
 
 local currentFogEnd = BASE_VISIBILITY
 local fogActive     = false
 local connection    = nil
 local cachedCampfires = {}
+local muzzleFlashUntil = 0  -- timestamp until which muzzle flash boost is active
 
 ----------------------------------------------------------------
 -- Helpers
@@ -99,9 +105,13 @@ local function startFog()
 			local flatDist = (Vector3.new(campfirePos.X, playerPos.Y, campfirePos.Z) - playerPos).Magnitude
 			if flatDist < CAMPFIRE_RANGE then
 				local boost = (CAMPFIRE_RANGE - flatDist) / CAMPFIRE_RANGE * CAMPFIRE_MAX_BOOST
-				local lightBonus = hasLight and (lightType == "gun" and GUN_LIGHT_BOOST or TORCH_BOOST) or 0
-				visibility = math.max(visibility, BASE_VISIBILITY + boost + lightBonus)
+				visibility = math.max(visibility, BASE_VISIBILITY + boost)
 			end
+		end
+
+		-- Muzzle flash temporary boost
+		if os.clock() < muzzleFlashUntil then
+			visibility = visibility + MUZZLE_FLASH_BOOST
 		end
 
 		visibility = math.min(visibility, MAX_VISIBILITY)
@@ -111,7 +121,7 @@ local function startFog()
 		currentFogEnd = currentFogEnd + (visibility - currentFogEnd) * lerpFactor
 
 		Lighting.FogEnd = currentFogEnd
-		Lighting.FogStart = currentFogEnd * 0.25
+		Lighting.FogStart = currentFogEnd * 0.2
 	end)
 end
 
@@ -121,6 +131,21 @@ local function stopFog()
 		connection:Disconnect()
 		connection = nil
 	end
+end
+
+----------------------------------------------------------------
+-- Muzzle flash detection (ACS fires Atirar event on each shot)
+----------------------------------------------------------------
+
+local atirarEvent = ReplicatedStorage:FindFirstChild("ACS_Engine")
+	and ReplicatedStorage.ACS_Engine:FindFirstChild("Events")
+	and ReplicatedStorage.ACS_Engine.Events:FindFirstChild("Atirar")
+
+if atirarEvent then
+	atirarEvent.OnClientEvent:Connect(function()
+		-- Gunshots briefly illuminate the area for the shooter
+		muzzleFlashUntil = os.clock() + MUZZLE_FLASH_TIME
+	end)
 end
 
 ----------------------------------------------------------------

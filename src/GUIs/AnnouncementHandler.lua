@@ -1,5 +1,3 @@
--- AnnouncementGui handler - displays map announcements, notifications, and timer
-
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
