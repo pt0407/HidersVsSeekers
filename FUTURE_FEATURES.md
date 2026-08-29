@@ -216,6 +216,76 @@ When the round ends, the seeker **explodes** — their body is blown apart with 
 
 ---
 
+### Lore Notes (Collectible & Readable)
+
+Players can find **notes** scattered around the map that reveal pieces of the game's lore/story. These notes are collected during gameplay and can be read later in the spawn/intermission menu.
+
+#### In-Game Behavior
+- Notes are physical objects placed in the map (e.g. a paper `Part` with a `ProximityPrompt`)
+- When a player approaches a note, a prompt appears: "Press E to read"
+- Reading a note in-game shows a brief text popup (the note's content) on screen
+- The note is **added to the player's collection** — it persists across rounds (DataStore)
+- Notes can be picked up by any player; once collected, the note disappears for that player (or stays for others who haven't found it yet)
+- A counter shows progress: "Notes found: 3/12"
+
+#### Spawn Menu / Journal
+- During intermission or in the spawn menu, players can open a **Journal** UI
+- Journal shows all collected notes organized by chapter/category
+- Unread notes appear as locked/??? entries to tease what's missing
+- Each note has:
+  - A title (e.g. "Ranger's Log — Day 3")
+  - The body text (lore content)
+  - Optional date/timestamp for narrative ordering
+  - Optional map location hint ("Found at: Abandoned Camp")
+- Notes can include flavor: handwriting font, torn paper background, blood stains on some notes
+
+#### Lore Distribution
+- Notes are placed intentionally throughout the map in thematic locations:
+  - Ranger station desk -> official logs
+  - Tents -> personal diary entries
+  - Near corpses -> final warnings
+  - Hidden areas -> secret/revealing information
+- Notes should be discoverable through normal gameplay but reward exploration
+- Some notes can only be found by hiders (who have more freedom to roam), creating an incentive to explore while hiding
+
+#### Implementation Notes
+- Note objects: `Part` with `ProximityPromptService` prompt, `StringValue` for note ID
+- Collection persistence: `DataStoreService` to save collected note IDs per player
+- Note content: stored in a `ModuleScript` (e.g. `LoreNotes`) mapping note IDs to text
+- Journal UI: `ScreenGui` with `ScrollingFrame` of note entries, opened via button in spawn menu
+- Server validates note collection (anti-exploit: can't collect notes you haven't walked near)
+- Notes reset their "collected" visual state each round but the player's journal persists
+
+#### Data Structure
+```lua
+LoreNotes = {
+    ["note_01"] = {
+        title = "Ranger's Log — Day 1",
+        location = "Ranger Station",
+        text = "Started the patrol route today. Everything seems normal...",
+        category = "Ranger Logs",
+    },
+    ["note_02"] = {
+        title = "Torn Diary Page",
+        location = "Tent 3",
+        text = "I heard something outside again. Tom says it's just animals...",
+        category = "Personal",
+    },
+    -- ...
+}
+```
+
+#### Assets Needed
+| Asset | Purpose |
+|-------|---------|
+| `note_paper_mesh` | 3D paper/note model for in-world notes |
+| `note_paper_texture` | Paper texture for the model |
+| `journal_bg` | Background texture for journal UI (leather/old paper) |
+| `note_torn_bg` | Torn paper background for damaged notes |
+| `handwriting_font` | Custom font for note text (optional) |
+
+---
+
 ### Custom Animation Sets Needed
 All animations should be created in Roblox Animation Editor as keyframe animations and uploaded as assets:
 
