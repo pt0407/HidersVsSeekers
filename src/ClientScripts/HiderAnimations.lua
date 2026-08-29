@@ -5,6 +5,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local character = script.Parent
 
@@ -74,3 +75,41 @@ end
 animate.Disabled = true
 task.wait(0.1)
 animate.Disabled = false
+
+----------------------------------------------------------------
+-- Sprint system (ACS is disabled for hiders, so we handle sprint here)
+----------------------------------------------------------------
+local UserInputService = game:GetService("UserInputService")
+local humanoid = character:WaitForChild("Humanoid")
+
+local SPRINT_SPEED = 32
+local WALK_SPEED   = 16
+
+humanoid.WalkSpeed = WALK_SPEED
+
+local isSprinting = false
+local sprintConn = nil
+
+local function updateSprint()
+	if not humanoid or humanoid.Health <= 0 then return end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+		if not isSprinting then
+			isSprinting = true
+			humanoid.WalkSpeed = SPRINT_SPEED
+		end
+	else
+		if isSprinting then
+			isSprinting = false
+			humanoid.WalkSpeed = WALK_SPEED
+		end
+	end
+end
+
+sprintConn = RunService.Heartbeat:Connect(updateSprint)
+
+-- Clean up when character is removed
+character.AncestryChanged:Connect(function(_, newParent)
+	if not newParent or not newParent:IsDescendantOf(game) then
+		if sprintConn then sprintConn:Disconnect() end
+	end
+end)

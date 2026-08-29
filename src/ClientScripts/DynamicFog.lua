@@ -57,15 +57,20 @@ local function hasTorchEquipped(character)
 	for _, child in ipairs(character:GetChildren()) do
 		if child:IsA("Tool") then
 			local name = child.Name:lower()
-			if name:match("torch") then
+			if name:match("torch") or name:match("flashlight") then
 				return true, "torch"
 			end
-			-- Seeker guns have a built-in flashlight (SpotLight named SeekerFlashlight on the Handle)
-			local handle = child:FindFirstChild("Handle")
-			if handle and handle:FindFirstChild("SeekerFlashlight") then
+			-- Seeker guns have a built-in flashlight (SpotLight named SeekerFlashlight on the Head)
+			local head = character:FindFirstChild("Head")
+			if head and head:FindFirstChild("SeekerFlashlight") then
 				return true, "gun"
 			end
 		end
+	end
+	-- Also check for SeekerFlashlight on head even without a tool
+	local head = character:FindFirstChild("Head")
+	if head and head:FindFirstChild("SeekerFlashlight") then
+		return true, "gun"
 	end
 	return false, nil
 end

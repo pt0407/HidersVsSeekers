@@ -26,8 +26,8 @@ local gameEvent      = ReplicatedStorage:WaitForChild("GameEvent")
 local adminAction    = ReplicatedStorage:WaitForChild("AdminAction")
 local mapVote        = ReplicatedStorage:WaitForChild("MapVote")
 
--- Weapon for seekers (fixed, no upgrading)
-local SEEKER_WEAPON = "USP"
+-- Weapon for seekers (hunting rifle - fits forest ranger theme)
+local SEEKER_WEAPON = "R700"
 
 -- Config
 local ROUND_DURATION      = 105   -- 1m45s
@@ -336,19 +336,22 @@ local function giveWeapon(player, weaponName)
 	local newTool = toolTemplate:Clone()
 	newTool.Parent = player.Backpack
 
-	-- Attach a flashlight to the gun so seekers can see through the fog
-	local handle = newTool:FindFirstChild("Handle")
-	if handle then
-		local existingLight = handle:FindFirstChild("SeekerFlashlight")
-		if not existingLight then
-			local spotLight = Instance.new("SpotLight")
-			spotLight.Name = "SeekerFlashlight"
-			spotLight.Color = Color3.fromRGB(255, 245, 220)
-			spotLight.Range = 70
-			spotLight.Brightness = 6
-			spotLight.Angle = 55
-			spotLight.Face = Enum.NormalId.Front
-			spotLight.Parent = handle
+	-- Attach a flashlight to the player's head (ACS guns don't have Handle parts)
+	if player.Character then
+		local head = player.Character:FindFirstChild("Head")
+		if head then
+			local existingLight = head:FindFirstChild("SeekerFlashlight")
+			if not existingLight then
+				local spotLight = Instance.new("SpotLight")
+				spotLight.Name = "SeekerFlashlight"
+				spotLight.Color = Color3.fromRGB(255, 245, 220)
+				spotLight.Range = 80
+				spotLight.Brightness = 8
+				spotLight.Angle = 50
+				spotLight.Face = Enum.NormalId.Front
+				spotLight.Enabled = true
+				spotLight.Parent = head
+			end
 		end
 	end
 	if player.Character and player.Character:FindFirstChild("Humanoid") then
@@ -539,19 +542,23 @@ local function giveSeekerWeapon(player)
 	local newTool = toolTemplate:Clone()
 	newTool.Parent = player.Backpack
 
-	-- Attach a flashlight to the gun so seekers can see through the fog
-	local handle = newTool:FindFirstChild("Handle")
-	if handle then
-		local existingLight = handle:FindFirstChild("SeekerFlashlight")
-		if not existingLight then
-			local spotLight = Instance.new("SpotLight")
-			spotLight.Name = "SeekerFlashlight"
-			spotLight.Color = Color3.fromRGB(255, 245, 220)
-			spotLight.Range = 70
-			spotLight.Brightness = 6
-			spotLight.Angle = 55
-			spotLight.Face = Enum.NormalId.Front
-			spotLight.Parent = handle
+	-- Attach a flashlight to the player's head (ACS guns don't have Handle parts,
+	-- so we attach the light to the character instead)
+	if player.Character then
+		local head = player.Character:FindFirstChild("Head")
+		if head then
+			local existingLight = head:FindFirstChild("SeekerFlashlight")
+			if not existingLight then
+				local spotLight = Instance.new("SpotLight")
+				spotLight.Name = "SeekerFlashlight"
+				spotLight.Color = Color3.fromRGB(255, 245, 220)
+				spotLight.Range = 80
+				spotLight.Brightness = 8
+				spotLight.Angle = 50
+				spotLight.Face = Enum.NormalId.Front
+				spotLight.Enabled = true
+				spotLight.Parent = head
+			end
 		end
 	end
 
@@ -598,7 +605,6 @@ pingAllPlayers = function()
 			Debris:AddItem(highlight, PING_DURATION)
 		end
 	end
-
 	broadcast("notification", "PING! Player locations revealed!")
 end
 
@@ -643,10 +649,25 @@ local function setupPlayer(player)
 			player.Character.Humanoid.MaxHealth = 120
 			player.Character.Humanoid.Health = 120
 		end
-		-- Give hiders a torch for visibility in the fog
-		local torch = TOOLS:FindFirstChild("Torch")
-		if torch then
-			torch:Clone().Parent = player.Backpack
+		-- Give hiders a flashlight and force-equip it
+		local flashlight = TOOLS:FindFirstChild("Flashlight")
+		if flashlight then
+			local newFlashlight = flashlight:Clone()
+			newFlashlight.Parent = player.Backpack
+			if player.Character and player.Character:FindFirstChild("Humanoid") then
+				player.Character.Humanoid:EquipTool(newFlashlight)
+			end
+			-- Force re-equip if unequipped
+			newFlashlight.Unequipped:Connect(function()
+				task.wait(0.1)
+				if newFlashlight.Parent == player.Backpack
+					and player.Character
+					and player.Character:FindFirstChild("Humanoid")
+					and player.Character.Humanoid.Health > 0
+				then
+					player.Character.Humanoid:EquipTool(newFlashlight)
+				end
+			end)
 		end
 	end
 end
@@ -726,7 +747,6 @@ startRound = function()
 			local mins = math.floor(roundTime / 60)
 			local secs = roundTime % 60
 			broadcast("timer", string.format("Time: %d:%02d", mins, secs))
-
 			timeSincePing = timeSincePing + 1
 			if timeSincePing >= PING_INTERVAL then
 				timeSincePing = 0
