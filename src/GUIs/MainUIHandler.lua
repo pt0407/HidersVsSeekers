@@ -830,18 +830,19 @@ local viewportModel = nil
 local showcaseActive = false
 local showcaseThread = nil
 
--- 5 quality viewpoints - HIGH above trees (tree tops at ~551), looking down at landmarks
+-- 5 quality viewpoints - INSIDE the tree perimeter, no trees between camera and landmark
+-- Tree rows: North z=-110, South z=510, West x=-330. Cameras stay inside (between rows).
 local viewpoints = {
-	-- 1. Watchtower (tallest structure - establishing shot)
-	{pos = Vector3.new(120, 720, 70), look = Vector3.new(120, 548, 130), label = "CAM-01 // WATCHTOWER"},
-	-- 2. Central bonfire + command tent (heart of camp)
-	{pos = Vector3.new(20, 760, 80), look = Vector3.new(15, 503, 135), label = "CAM-02 // COMMAND TENT"},
-	-- 3. South camp: tents + bonfire + soldiers
-	{pos = Vector3.new(-50, 760, 360), look = Vector3.new(-50, 503, 410), label = "CAM-03 // SOUTH CAMP"},
-	-- 4. West tent + soldier + blood
-	{pos = Vector3.new(-210, 760, 165), look = Vector3.new(-210, 503, 210), label = "CAM-04 // WEST PERIMETER"},
-	-- 5. East bonfire + jeeps + soldier
-	{pos = Vector3.new(200, 760, 190), look = Vector3.new(200, 503, 250), label = "CAM-05 // EAST BONFIRE"},
+	-- 1. Watchtower @ 120,548,130 - camera south of it (inside map), looking north
+	{pos = Vector3.new(120, 620, 200), look = Vector3.new(120, 548, 130), label = "CAM-01 // WATCHTOWER"},
+	-- 2. Command tent @ 31,507,120 - camera directly above, looking down at angle
+	{pos = Vector3.new(31, 600, 50), look = Vector3.new(31, 507, 120), label = "CAM-02 // COMMAND TENT"},
+	-- 3. South camp @ -55,503,410 - camera north of it (inside map), looking south
+	{pos = Vector3.new(-55, 600, 330), look = Vector3.new(-55, 503, 410), label = "CAM-03 // SOUTH CAMP"},
+	-- 4. West tent @ -220,507,200 - camera east of it (inside map), looking west
+	{pos = Vector3.new(-130, 600, 200), look = Vector3.new(-220, 507, 200), label = "CAM-04 // WEST PERIMETER"},
+	-- 5. East bonfire @ 200,503,220 - camera west of it (inside map), looking east
+	{pos = Vector3.new(120, 600, 220), look = Vector3.new(200, 503, 220), label = "CAM-05 // EAST BONFIRE"},
 }
 
 local function loadMapIntoViewport()
