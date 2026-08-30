@@ -1,4 +1,4 @@
--- MainUIHandler v11 - Hide From The Infected Killer!
+-- MainUIHandler v12 - Hide From The Infected Killer!
 -- Polished Piggy-style lobby: framed map preview, readable text, atmospheric effects
 
 local Players = game:GetService("Players")
@@ -338,10 +338,14 @@ recDot.ZIndex = 14
 recDot.Parent = vpTitle
 corner(recDot, 4)
 
-local recPulse = TweenService:Create(recDot, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-	BackgroundTransparency = NumberSequence.new(0.3, 0.8)
-})
-recPulse:Play()
+task.spawn(function()
+	while true do
+		recDot.BackgroundTransparency = 0.2
+		task.wait(0.5)
+		recDot.BackgroundTransparency = 1
+		task.wait(0.5)
+	end
+end)
 
 local viewport = Instance.new("ViewportFrame")
 viewport.Name = "MapViewport"
@@ -363,35 +367,10 @@ vignette.Name = "Vignette"
 vignette.Size = UDim2.new(1, 0, 1, 0)
 vignette.BackgroundTransparency = 1
 vignette.Image = "rbxassetid://4635150944"
-vignette.ImageTransparency = 0.7
+vignette.ImageTransparency = 0.85
 vignette.ScaleType = Enum.ScaleType.Stretch
 vignette.ZIndex = 12
 vignette.Parent = viewport
-
--- Atmospheric fog overlay (ground fog + edge vignette, subtle)
-local fogOverlay = Instance.new("Frame")
-fogOverlay.Name = "FogOverlay"
-fogOverlay.Size = UDim2.new(1, 0, 1, 0)
-fogOverlay.BackgroundTransparency = 1
-fogOverlay.BorderSizePixel = 0
-fogOverlay.ZIndex = 12
-fogOverlay.Parent = viewport
-
-local fogGradient = Instance.new("UIGradient")
-fogGradient.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(8, 12, 10)),
-	ColorSequenceKeypoint.new(0.3, Color3.fromRGB(15, 20, 16)),
-	ColorSequenceKeypoint.new(0.7, Color3.fromRGB(15, 20, 16)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 12, 10)),
-})
-fogGradient.Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.25),
-	NumberSequenceKeypoint.new(0.3, 0.55),
-	NumberSequenceKeypoint.new(0.7, 0.55),
-	NumberSequenceKeypoint.new(1, 0.25),
-})
-fogGradient.Rotation = 90
-fogGradient.Parent = fogOverlay
 
 -- Atmospheric dust particles overlay
 local dustFrame = Instance.new("Frame")
@@ -1215,4 +1194,4 @@ mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 -- INIT
 -- =================================================================
 showLobby()
-print("[MainUI] v11 loaded - Hide From The Infected Killer!")
+print("[MainUI] v12 loaded - Hide From The Infected Killer!")
