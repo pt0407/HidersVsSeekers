@@ -321,19 +321,6 @@ corner(vpContainer, 10)
 stroke(vpContainer, COL_RED, 2)
 vpContainer.Parent = gui
 
-local vpTitle = Instance.new("TextLabel")
-vpTitle.Name = "VPTitle"
-vpTitle.Size = UDim2.new(1, -30, 0, 22)
-vpTitle.Position = UDim2.new(0, 15, 0, 6)
-vpTitle.Text = "CAM-01  //  ABANDONED CAMP"
-vpTitle.TextColor3 = COL_RED_BR
-vpTitle.BackgroundTransparency = 1
-vpTitle.TextScaled = true
-vpTitle.Font = FONT_TITLE
-vpTitle.TextXAlignment = Enum.TextXAlignment.Left
-vpTitle.ZIndex = 13
-vpTitle.Parent = vpContainer
-
 -- Blinking recording dot
 local recDot = Instance.new("Frame")
 recDot.Name = "RecDot"
@@ -342,7 +329,7 @@ recDot.Position = UDim2.new(1, -16, 0, 7)
 recDot.BackgroundColor3 = COL_RED_BR
 recDot.BorderSizePixel = 0
 recDot.ZIndex = 14
-recDot.Parent = vpTitle
+recDot.Parent = vpContainer
 corner(recDot, 4)
 
 task.spawn(function()
