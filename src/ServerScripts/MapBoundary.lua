@@ -5,11 +5,13 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
 -- Map bounds (must match the Grass ground part in Workspace.Abandoned Camp Map)
+-- Map is raised 500 studs above the baseplate
 local BOUNDS = {
 	MinX = -344,
 	MaxX = 406,
 	MinZ = -125,
 	MaxZ = 525,
+	MinY = 490,  -- safety net: if player falls below map, teleport them back up
 }
 
 -- How far inside the border to push the player back when they cross it
@@ -46,13 +48,19 @@ RunService.Heartbeat:Connect(function()
 			local hrp = character:FindFirstChild("HumanoidRootPart")
 			local humanoid = character:FindFirstChildOfClass("Humanoid")
 			if hrp and humanoid and humanoid.Health > 0 then
-				local newX, newZ = clampToBounds(hrp.Position)
-				if newX or newZ then
-					-- Preserve the player's Y position and velocity direction, just snap them back inside
-					local pos = Vector3.new(newX or hrp.Position.X, hrp.Position.Y, newZ or hrp.Position.Z)
-					hrp.CFrame = CFrame.new(pos, pos + hrp.CFrame.LookVector)
-					-- Cancel outward momentum so they don't immediately slip back out
-					hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+				-- Safety net: if player falls below the map, teleport them back up
+				if hrp.Position.Y < BOUNDS.MinY then
+					hrp.CFrame = CFrame.new(31, 505, 200)
+					hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+				else
+					local newX, newZ = clampToBounds(hrp.Position)
+					if newX or newZ then
+						-- Preserve the player's Y position and velocity direction, just snap them back inside
+						local pos = Vector3.new(newX or hrp.Position.X, hrp.Position.Y, newZ or hrp.Position.Z)
+						hrp.CFrame = CFrame.new(pos, pos + hrp.CFrame.LookVector)
+						-- Cancel outward momentum so they don't immediately slip back out
+						hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+					end
 				end
 			end
 		end
