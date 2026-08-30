@@ -374,9 +374,8 @@ local function giveWeapon(player, weaponName)
 		end
 	end
 	local newTool = toolTemplate:Clone()
+	newTool.CanBeDropped = false
 	newTool.Parent = player.Backpack
-	if player.Character then
-		local head = player.Character:FindFirstChild("Head")
 		if head then
 			local existingLight = head:FindFirstChild("SeekerFlashlight")
 			if not existingLight then
@@ -518,7 +517,6 @@ local function giveSeekerWeapon(player)
 		player.Character.Humanoid:EquipTool(newTool)
 	end
 	newTool.Unequipped:Connect(function()
-		task.wait(0.1)
 		if newTool.Parent == player.Backpack and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
 			player.Character.Humanoid:EquipTool(newTool)
 		end
@@ -603,12 +601,12 @@ local function setupPlayer(player)
 		local flashlight = TOOLS:FindFirstChild("Flashlight")
 		if flashlight then
 			local newFlashlight = flashlight:Clone()
+			newFlashlight.CanBeDropped = false
 			newFlashlight.Parent = player.Backpack
 			if player.Character and player.Character:FindFirstChild("Humanoid") then
 				player.Character.Humanoid:EquipTool(newFlashlight)
 			end
 			newFlashlight.Unequipped:Connect(function()
-				task.wait(0.1)
 				if newFlashlight.Parent == player.Backpack and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
 					player.Character.Humanoid:EquipTool(newFlashlight)
 				end
