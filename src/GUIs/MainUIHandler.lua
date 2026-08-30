@@ -830,18 +830,18 @@ local viewportModel = nil
 local showcaseActive = false
 local showcaseThread = nil
 
--- 5 quality viewpoints focused on specific map landmarks
+-- 5 quality viewpoints - HIGH above trees (tree tops at ~551), looking down at landmarks
 local viewpoints = {
 	-- 1. Watchtower (tallest structure - establishing shot)
-	{pos = Vector3.new(180, 600, 60), look = Vector3.new(120, 548, 130), label = "CAM-01 // WATCHTOWER"},
+	{pos = Vector3.new(120, 720, 70), look = Vector3.new(120, 548, 130), label = "CAM-01 // WATCHTOWER"},
 	-- 2. Central bonfire + command tent (heart of camp)
-	{pos = Vector3.new(80, 560, 220), look = Vector3.new(15, 503, 135), label = "CAM-02 // COMMAND TENT"},
+	{pos = Vector3.new(20, 760, 80), look = Vector3.new(15, 503, 135), label = "CAM-02 // COMMAND TENT"},
 	-- 3. South camp: tents + bonfire + soldiers
-	{pos = Vector3.new(50, 560, 500), look = Vector3.new(-40, 503, 410), label = "CAM-03 // SOUTH CAMP"},
+	{pos = Vector3.new(-50, 760, 360), look = Vector3.new(-50, 503, 410), label = "CAM-03 // SOUTH CAMP"},
 	-- 4. West tent + soldier + blood
-	{pos = Vector3.new(-310, 560, 250), look = Vector3.new(-210, 503, 215), label = "CAM-04 // WEST PERIMETER"},
+	{pos = Vector3.new(-210, 760, 165), look = Vector3.new(-210, 503, 210), label = "CAM-04 // WEST PERIMETER"},
 	-- 5. East bonfire + jeeps + soldier
-	{pos = Vector3.new(280, 560, 330), look = Vector3.new(195, 503, 240), label = "CAM-05 // EAST BONFIRE"},
+	{pos = Vector3.new(200, 760, 190), look = Vector3.new(200, 503, 250), label = "CAM-05 // EAST BONFIRE"},
 }
 
 local function loadMapIntoViewport()
