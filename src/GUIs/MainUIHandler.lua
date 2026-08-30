@@ -1,11 +1,12 @@
--- MainUIHandler v7 - Hide From The Infected Killer!
--- Hides ACS HUD in lobby, cycles between map showcase viewpoints with atmosphere
+-- MainUIHandler v8 - Hide From The Infected Killer!
+-- Proper ACS HUD suppression, tween-based map showcase with real viewpoints
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
@@ -16,6 +17,7 @@ local mapVote = ReplicatedStorage:WaitForChild("MapVote")
 local gui = script.Parent
 local background = gui:WaitForChild("Background")
 local viewport = gui:WaitForChild("MapViewport")
+local vpOverlay = gui:WaitForChild("VPOverlay")
 local topBar = gui:WaitForChild("TopBar")
 local bottomBar = gui:WaitForChild("BottomBar")
 local gameTitle = gui:WaitForChild("GameTitle")
@@ -52,21 +54,62 @@ local COL_GREEN = Color3.fromRGB(25, 70, 35)
 local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
 
 -- =================================================================
--- ACS HUD MANAGEMENT - hide in lobby, show in round
+-- STATE TRACKING
 -- =================================================================
-local acsHUDs = nil
+local inLobby = true
 
-local function findACSHUDs()
-	local engine = ReplicatedStorage:FindFirstChild("ACS_Engine")
-	if not engine then return nil end
-	local hud = engine:FindFirstChild("HUD")
-	if not hud then return nil end
-	return hud
+-- =================================================================
+-- ACS HUD SUPPRESSION - persistent watcher
+-- The ACS_EventHandler clones HUD ScreenGuis to PlayerGui AFTER our script runs.
+-- We use ChildAdded to catch them the moment they appear, and a heartbeat loop
+-- as backup.
+-- =================================================================
+local ACS_GUI_NAMES = {"StatusUI", "CombatLog", "GPShud"}
+
+local function suppressACSHUD(child)
+	if not child then return end
+	if child:IsA("ScreenGui") then
+		for _, name in ipairs(ACS_GUI_NAMES) do
+			if child.Name == name then
+				if inLobby then
+					child.Enabled = false
+					print("[MainUI] Suppressed ACS HUD: " .. name)
+				end
+				return
+			end
+		end
+	end
 end
 
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Catch existing ones
+for _, child in ipairs(playerGui:GetChildren()) do
+	suppressACSHUD(child)
+end
+
+-- Catch new ones as they're added
+playerGui.ChildAdded:Connect(suppressACSHUD)
+
+-- Backup: periodically check (in case ChildAdded misses or ACS re-enables)
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		for _, name in ipairs(ACS_GUI_NAMES) do
+			local sg = playerGui:FindFirstChild(name)
+			if sg and sg:IsA("ScreenGui") then
+				if inLobby and sg.Enabled then
+					sg.Enabled = false
+				elseif not inLobby and not sg.Enabled then
+					sg.Enabled = true
+				end
+			end
+		end
+	end
+end)
+
 local function hideACSHUDs()
-	local playerGui = player:WaitForChild("PlayerGui")
-	for _, name in ipairs({"StatusUI", "CombatLog", "GPShud"}) do
+	for _, name in ipairs(ACS_GUI_NAMES) do
 		local sg = playerGui:FindFirstChild(name)
 		if sg and sg:IsA("ScreenGui") then
 			sg.Enabled = false
@@ -75,8 +118,7 @@ local function hideACSHUDs()
 end
 
 local function showACSHUDs()
-	local playerGui = player:WaitForChild("PlayerGui")
-	for _, name in ipairs({"StatusUI", "CombatLog", "GPShud"}) do
+	for _, name in ipairs(ACS_GUI_NAMES) do
 		local sg = playerGui:FindFirstChild(name)
 		if sg and sg:IsA("ScreenGui") then
 			sg.Enabled = true
@@ -85,20 +127,31 @@ local function showACSHUDs()
 end
 
 -- =================================================================
--- VIEWPORT MAP SHOWCASE - cycle between viewpoints of key elements
+-- VIEWPORT MAP SHOWCASE - tween between real viewpoints
 -- =================================================================
 local vpCamera = viewport.CurrentCamera
 local viewportModel = nil
 local showcaseActive = false
 local showcaseThread = nil
 
+-- Real viewpoints based on actual map element positions (map at Y=501)
 local showcaseViewpoints = {
-	{pos = Vector3.new(250, 560, 180), look = Vector3.new(275, 530, 167), name = "Watchtower"},
-	{pos = Vector3.new(120, 520, 170), look = Vector3.new(110, 502, 159), name = "Fallen Soldiers"},
-	{pos = Vector3.new(50, 560, 280), look = Vector3.new(80, 520, 240), name = "The Forest"},
-	{pos = Vector3.new(230, 530, 70), look = Vector3.new(240, 510, 79), name = "Abandoned Camp"},
-	{pos = Vector3.new(160, 525, 100), look = Vector3.new(149, 505, 88), name = "Old Bonfire"},
-	{pos = Vector3.new(100, 600, 350), look = Vector3.new(31, 501, 200), name = "Abandoned Camp"},
+	-- Watchtower (121, 575, 153) - close up from the side
+	{pos = Vector3.new(200, 620, 100), look = Vector3.new(121, 540, 153)},
+	-- North Camp: tents + bonfire + soldiers (around -30, 501, 0)
+	{pos = Vector3.new(60, 540, -60), look = Vector3.new(-30, 502, 0)},
+	-- Command Tent + Central Bonfire (31, 501, 120) and (5, 502, 149)
+	{pos = Vector3.new(100, 540, 50), look = Vector3.new(20, 502, 130)},
+	-- South Camp: tents + soldiers + bonfire (around -50, 501, 400)
+	{pos = Vector3.new(50, 540, 480), look = Vector3.new(-50, 502, 400)},
+	-- West Tent + Soldier (-220, 501, 200)
+	{pos = Vector3.new(-300, 540, 150), look = Vector3.new(-220, 502, 200)},
+	-- East Bonfire + Soldier (205, 502, 219) and (190, 502, 280)
+	{pos = Vector3.new(280, 540, 350), look = Vector3.new(200, 502, 250)},
+	-- Forest edge - trees on east side (around 390, 560, 200)
+	{pos = Vector3.new(450, 600, 300), look = Vector3.new(390, 530, 200)},
+	-- Full map overview
+	{pos = Vector3.new(100, 700, 500), look = Vector3.new(0, 501, 200)},
 }
 
 local function loadMapIntoViewport()
@@ -107,12 +160,13 @@ local function loadMapIntoViewport()
 	local mapPreview = ReplicatedStorage:WaitForChild("MapPreview", 30)
 	if not mapPreview then
 		warn("[MainUI] MapPreview not found")
-		return
+		return false
 	end
 
 	viewportModel = mapPreview:Clone()
 	viewportModel.Parent = viewport
 	print("[MainUI] Loaded map into viewport: " .. #viewportModel:GetChildren() .. " children")
+	return true
 end
 
 local function startShowcase()
@@ -120,33 +174,53 @@ local function startShowcase()
 	showcaseActive = true
 
 	if not viewportModel then
-		loadMapIntoViewport()
+		local ok = loadMapIntoViewport()
+		if not ok then
+			showcaseActive = false
+			return
+		end
 	end
 
 	showcaseThread = task.spawn(function()
 		local currentIndex = 1
-		local timePerView = 6
+		local timePerView = 5
+		local transitionTime = 2
+
+		-- Set initial position
+		local vp = showcaseViewpoints[1]
+		vpCamera.CFrame = CFrame.new(vp.pos, vp.look)
 
 		while showcaseActive do
-			local vp = showcaseViewpoints[currentIndex]
-			if vp and vpCamera then
-				vpCamera.CFrame = CFrame.new(vp.pos, vp.look)
+			-- Wait at current viewpoint with gentle drift
+			local startTime = tick()
+			local startPos = vp.pos
+			local startLook = vp.look
 
-				local startTime = tick()
-				while tick() - startTime < timePerView and showcaseActive do
-					local progress = (tick() - startTime) / timePerView
-					local drift = math.sin(progress * math.pi) * 15
-					local baseCFrame = CFrame.new(vp.pos, vp.look)
-					local rotatedCFrame = baseCFrame * CFrame.Angles(0, math.rad(drift * 0.5), 0)
-					vpCamera.CFrame = CFrame.new(vp.pos, rotatedCFrame.LookVector * 300 + vp.pos)
-					task.wait(0.03)
-				end
+			while tick() - startTime < timePerView and showcaseActive do
+				local t = (tick() - startTime) / timePerView
+				local swayX = math.sin(t * math.pi * 2) * 8
+				local swayY = math.sin(t * math.pi) * 5
+				local currentPos = startPos + Vector3.new(swayX, swayY, 0)
+				vpCamera.CFrame = CFrame.new(currentPos, startLook)
+				task.wait(0.03)
 			end
 
+			if not showcaseActive then break end
+
+			-- Move to next viewpoint
 			currentIndex = currentIndex + 1
 			if currentIndex > #showcaseViewpoints then
 				currentIndex = 1
 			end
+
+			local nextVp = showcaseViewpoints[currentIndex]
+
+			-- Tween to next position
+			local tween = TweenService:Create(vpCamera, TweenInfo.new(transitionTime, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+				CFrame = CFrame.new(nextVp.pos, nextVp.look)
+			})
+			tween:Play()
+			tween.Completed:Wait()
 		end
 	end)
 end
@@ -163,8 +237,10 @@ end
 -- STATE MANAGEMENT
 -- =================================================================
 local function showLobby()
+	inLobby = true
 	background.Visible = true
 	viewport.Visible = true
+	vpOverlay.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = true
@@ -178,8 +254,10 @@ local function showLobby()
 end
 
 local function hideLobby()
+	inLobby = false
 	background.Visible = false
 	viewport.Visible = false
+	vpOverlay.Visible = false
 	topBar.Visible = false
 	bottomBar.Visible = false
 	gameTitle.Visible = false
@@ -192,8 +270,10 @@ local function hideLobby()
 end
 
 local function showVoting()
+	inLobby = true
 	background.Visible = true
 	viewport.Visible = true
+	vpOverlay.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = false
@@ -485,7 +565,7 @@ shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Shop") end)
 mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 
 -- =================================================================
--- INIT: Start in lobby, hide ACS HUD
+-- INIT: Start in lobby, suppress ACS HUD
 -- =================================================================
 showLobby()
-print("[MainUI] v7 loaded - Hide From The Infected Killer!")
+print("[MainUI] v8 loaded - Hide From The Infected Killer!")
