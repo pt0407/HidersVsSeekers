@@ -1,5 +1,5 @@
--- MainUIHandler v12 - Hide From The Infected Killer!
--- Polished Piggy-style lobby: framed map preview, readable text, atmospheric effects
+-- MainUIHandler v13 - Hide From The Infected Killer!
+-- Security camera style lobby: big viewport, scanlines, graining, smooth A-B camera
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +14,13 @@ local gameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local mapVote = ReplicatedStorage:WaitForChild("MapVote")
 
 local gui = script.Parent
+
+-- === CLEAR OLD UI (fix duplicate UI) ===
+for _, child in ipairs(gui:GetChildren()) do
+	if child ~= script then
+		child:Destroy()
+	end
+end
 
 -- Colors
 local COL_BG_DARK    = Color3.fromRGB(10, 12, 10)
@@ -300,11 +307,11 @@ playerCountLabel.TextStrokeTransparency = 0.6
 playerCountLabel.ZIndex = 12
 playerCountLabel.Parent = gui
 
--- Framed map preview in center
+-- Framed map preview in center (BIG - takes majority of screen)
 local vpContainer = Instance.new("Frame")
 vpContainer.Name = "VPContainer"
 vpContainer.AnchorPoint = Vector2.new(0.5, 0.5)
-vpContainer.Size = UDim2.new(0, 640, 0, 320)
+vpContainer.Size = UDim2.new(0.88, 0, 0.62, 0)
 vpContainer.Position = UDim2.new(0.5, 0, 0.5, 35)
 vpContainer.BackgroundColor3 = COL_BG_DARK
 vpContainer.BackgroundTransparency = 0.2
@@ -372,58 +379,79 @@ vignette.ScaleType = Enum.ScaleType.Stretch
 vignette.ZIndex = 12
 vignette.Parent = viewport
 
--- Atmospheric dust particles overlay
-local dustFrame = Instance.new("Frame")
-dustFrame.Name = "DustFrame"
-dustFrame.Size = UDim2.new(1, 0, 1, 0)
-dustFrame.BackgroundTransparency = 1
---dustFrame.BorderSizePixel = 0
-dustFrame.ZIndex = 13
-dustFrame.Parent = viewport
-
-local dustParticles = {}
-for i = 1, 12 do
-	local p = Instance.new("ImageLabel")
-	p.Size = UDim2.new(0, math.random(4, 12), 0, math.random(4, 12))
-	p.Position = UDim2.new(math.random(), 0, math.random(), 0)
-	p.BackgroundTransparency = 1
-	p.Image = "rbxassetid://259827370"  -- soft circle
-	p.ImageColor3 = Color3.fromRGB(180, 160, 140)
-	p.ImageTransparency = math.random(60, 85) / 100
-	p.ZIndex = 14
-	p.Parent = dustFrame
-	dustParticles[i] = {
-		obj = p,
-		x = p.Position.X.Scale,
-		y = p.Position.Y.Scale,
-		sx = (math.random() - 0.5) * 0.0008,
-		sy = (math.random() - 0.5) * 0.0005,
-	}
-end
-
-RunService.RenderStepped:Connect(function()
-	for _, p in ipairs(dustParticles) do
-		p.x = p.x + p.sx
-		p.y = p.y + p.sy
-		if p.x < 0 then p.x = 1 end
-		if p.x > 1 then p.x = 0 end
-		if p.y < 0 then p.y = 1 end
-		if p.y > 1 then p.y = 0 end
-		p.obj.Position = UDim2.new(p.x, 0, p.y, 0)
-	end
-end)
-
--- Scanlines overlay (subtle)
+-- === SECURITY CAMERA EFFECTS ===
+-- 1. Scanlines (visible horizontal lines)
 local scanlines = Instance.new("ImageLabel")
 scanlines.Name = "Scanlines"
 scanlines.Size = UDim2.new(1, 0, 1, 0)
 scanlines.BackgroundTransparency = 1
 scanlines.Image = "rbxassetid://4635106144"
-scanlines.ImageTransparency = 0.95
+scanlines.ImageTransparency = 0.75
 scanlines.ScaleType = Enum.ScaleType.Tile
-scanlines.TileSize = UDim2.new(0, 1, 0, 4)
+scanlines.TileSize = UDim2.new(0, 1, 0, 3)
 scanlines.ZIndex = 14
 scanlines.Parent = viewport
+
+-- 2. TV graining/static noise (animated)
+local staticNoise = Instance.new("ImageLabel")
+staticNoise.Name = "StaticNoise"
+staticNoise.Size = UDim2.new(1, 0, 1, 0)
+staticNoise.BackgroundTransparency = 1
+staticNoise.Image = "rbxassetid://4635150944"
+staticNoise.ImageColor3 = Color3.fromRGB(255, 255, 255)
+staticNoise.ImageTransparency = 0.88
+staticNoise.ScaleType = Enum.ScaleType.Tile
+staticNoise.TileSize = UDim2.new(0, 128, 0, 128)
+staticNoise.ZIndex = 15
+staticNoise.Parent = viewport
+
+-- Animate the static by shifting tile position randomly
+task.spawn(function()
+	while true do
+		staticNoise.TileSize = UDim2.new(0, math.random(64, 200), 0, math.random(64, 200))
+		staticNoise.ImageTransparency = 0.85 + math.random() * 0.08
+		task.wait(0.06)
+	end
+end)
+
+-- 3. Vignette (darker edges - security monitor feel)
+-- (already added above)
+
+-- 4. Subtle green tint overlay (night vision / CCTV feel)
+local cctvTint = Instance.new("Frame")
+cctvTint.Name = "CCTVTint"
+cctvTint.Size = UDim2.new(1, 0, 1, 0)
+cctvTint.BackgroundColor3 = Color3.fromRGB(60, 120, 80)
+cctvTint.BackgroundTransparency = 0.92
+cctvTint.BorderSizePixel = 0
+cctvTint.ZIndex = 13
+cctvTint.Parent = viewport
+
+-- 5. Timecode display (bottom right of viewport)
+local timecode = Instance.new("TextLabel")
+timecode.Name = "Timecode"
+timecode.Size = UDim2.new(0, 180, 0, 18)
+timecode.Position = UDim2.new(1, -185, 1, -22)
+timecode.BackgroundTransparency = 1
+timecode.Text = "REC 00:00:00"
+timecode.TextColor3 = COL_RED_BR
+timecode.TextScaled = true
+timecode.Font = Enum.Font.Code
+timecode.TextXAlignment = Enum.TextXAlignment.Right
+timecode.ZIndex = 16
+timecode.Parent = viewport
+
+task.spawn(function()
+	local start = tick()
+	while true do
+		local elapsed = math.floor(tick() - start)
+		local h = math.floor(elapsed / 3600)
+		local m = math.floor((elapsed % 3600) / 60)
+		local s = elapsed % 60
+		timecode.Text = string.format("REC %02d:%02d:%02d", h, m, s)
+		task.wait(0.5)
+	end
+end)
 
 -- Voting panel
 local votingPanel = Instance.new("Frame")
@@ -808,33 +836,29 @@ local function startShowcase()
 
 	showcaseThread = task.spawn(function()
 		local currentIndex = 1
-		local holdTime = 4
-		local transitionTime = 1.5
+		local holdTime = 5      -- seconds to hold at each viewpoint
+		local transitionTime = 3  -- seconds to smoothly move A to B
 
 		local currentPos = viewpoints[1].pos
 		local currentLook = viewpoints[1].look
 		vpCamera.CFrame = CFrame.new(currentPos, currentLook)
 
 		while showcaseActive do
-			-- Hold at current viewpoint with gentle drift
+			-- Hold at current viewpoint (NO shake, just still)
 			local holdStart = tick()
 			while tick() - holdStart < holdTime and showcaseActive do
-				local t = (tick() - holdStart) / holdTime
-				local swayX = math.sin(t * math.pi * 2) * 8
-				local swayY = math.sin(t * math.pi * 1.5) * 4
-				vpCamera.CFrame = CFrame.new(currentPos + Vector3.new(swayX, swayY, 0), currentLook)
-				task.wait(0.03)
+				task.wait(0.1)
 			end
 
 			if not showcaseActive then break end
 
-			-- Move to next viewpoint
+			-- Smoothly move to next viewpoint (A to B)
 			currentIndex = currentIndex % #viewpoints + 1
 			local nextVp = viewpoints[currentIndex]
 			local targetPos = nextVp.pos
 			local targetLook = nextVp.look
 
-			-- Manual interpolation (more reliable than TweenService for ViewportFrame cameras)
+			-- Manual interpolation (smooth A to B, no shaking)
 			local transStart = tick()
 			local startPos = currentPos
 			local startLook = currentLook
@@ -1194,4 +1218,4 @@ mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 -- INIT
 -- =================================================================
 showLobby()
-print("[MainUI] v12 loaded - Hide From The Infected Killer!")
+print("[MainUI] v13 loaded - Hide From The Infected Killer!")
