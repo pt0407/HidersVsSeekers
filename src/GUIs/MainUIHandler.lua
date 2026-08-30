@@ -1,9 +1,8 @@
--- MainUIHandler v4 - Hide From The Infected Killer!
--- Piggy-style opaque lobby with ViewportFrame map previews
+-- MainUIHandler v5 - Hide From The Infected Killer!
+-- Clean opaque lobby, no ViewportFrame, no ServerStorage access
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -15,7 +14,6 @@ local mapVote = ReplicatedStorage:WaitForChild("MapVote")
 
 local gui = script.Parent
 local background = gui:WaitForChild("Background")
-local viewport = gui:WaitForChild("MapViewport")
 local topBar = gui:WaitForChild("TopBar")
 local bottomBar = gui:WaitForChild("BottomBar")
 local gameTitle = gui:WaitForChild("GameTitle")
@@ -42,7 +40,6 @@ local notesBtn = topBar:WaitForChild("NotesBtn")
 local shopBtn = bottomBar:WaitForChild("BtnContainer"):WaitForChild("ShopBtn")
 local mapsBtn = bottomBar:WaitForChild("BtnContainer"):WaitForChild("MapsBtn")
 
-local votingTitle = votingPanel:WaitForChild("VotingTitle")
 local votingTimer = votingPanel:WaitForChild("VotingTimer")
 local votingOptions = votingPanel:WaitForChild("VotingOptions")
 local votingResult = votingPanel:WaitForChild("VotingResult")
@@ -53,74 +50,10 @@ local COL_GREEN = Color3.fromRGB(25, 70, 35)
 local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
 
 -- =================================================================
--- VIEWPORT MAP PREVIEW SYSTEM
--- =================================================================
-local vpCamera = viewport.CurrentCamera
-local viewportModel = nil
-local flybyActive = false
-local flybyThread = nil
-
-local function loadMapIntoViewport()
-	if viewportModel then viewportModel:Destroy() end
-
-	local maps = ServerStorage:FindFirstChild("Maps")
-	if not maps then return end
-	local abandonedCamp = maps:FindFirstChild("AbandonedCamp")
-	if not abandonedCamp then return end
-	local mapTemplate = abandonedCamp:FindFirstChild("Abandoned Camp Map")
-	if not mapTemplate then return end
-
-	viewportModel = mapTemplate:Clone()
-	viewportModel.Parent = viewport
-
-	if vpCamera then
-		vpCamera.CFrame = CFrame.new(Vector3.new(150, 580, 250), Vector3.new(31, 501, 200))
-	end
-end
-
-local function startFlyby()
-	if flybyActive then return end
-	flybyActive = true
-
-	if not viewportModel then
-		loadMapIntoViewport()
-	end
-
-	flybyThread = task.spawn(function()
-		local angle = 0
-		local radius = 300
-		local centerY = 560
-		local centerX = 31
-		local centerZ = 200
-
-		while flybyActive do
-			angle = angle + 0.003
-			local x = centerX + math.cos(angle) * radius
-			local z = centerZ + math.sin(angle) * radius
-			local y = centerY + math.sin(angle * 0.5) * 30
-
-			if vpCamera then
-				vpCamera.CFrame = CFrame.new(Vector3.new(x, y, z), Vector3.new(centerX, 501, centerZ))
-			end
-			task.wait(0.03)
-		end
-	end)
-end
-
-local function stopFlyby()
-	flybyActive = false
-	if flybyThread then
-		task.cancel(flybyThread)
-		flybyThread = nil
-	end
-end
-
--- =================================================================
--- LOBBY / GAME STATE MANAGEMENT
+-- STATE MANAGEMENT
 -- =================================================================
 local function showLobby()
 	background.Visible = true
-	viewport.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = true
@@ -129,23 +62,21 @@ local function showLobby()
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
-	startFlyby()
 end
 
 local function hideLobby()
 	background.Visible = false
-	viewport.Visible = false
+	topBar.Visible = false
+	bottomBar.Visible = false
 	gameTitle.Visible = false
 	statusText.Visible = false
 	playerCountLabel.Visible = false
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
-	stopFlyby()
 end
 
 local function showVoting()
 	background.Visible = true
-	viewport.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = false
@@ -154,7 +85,6 @@ local function showVoting()
 	votingPanel.Visible = true
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
-	startFlyby()
 end
 
 local function showSelected(mapName)
@@ -162,7 +92,6 @@ local function showSelected(mapName)
 	selectedOverlay.Visible = true
 	selectedText.Text = mapName .. " selected!"
 	loadingBar.Size = UDim2.new(0, 0, 1, 0)
-
 	local tween = TweenService:Create(loadingBar, TweenInfo.new(2, Enum.EasingStyle.Linear), {Size = UDim2.new(1, 0, 1, 0)})
 	tween:Play()
 end
@@ -186,7 +115,7 @@ local function showNotification(text)
 	notifLabel.Text = text
 	notifLabel.Visible = true
 	notifLabel.TextTransparency = 0
-	notifLabel.BackgroundTransparency = 0.2
+	notifLabel.BackgroundTransparency = 0.1
 	if notifHideTask then task.cancel(notifHideTask) end
 	notifHideTask = task.delay(4, function()
 		local tween = TweenService:Create(notifLabel, TweenInfo.new(0.5), {TextTransparency = 1, BackgroundTransparency = 1})
@@ -334,7 +263,7 @@ for i = 1, 4 do
 				voteButtons[j].Parent.BackgroundTransparency = 0
 				voteButtons[j].TextColor3 = COL_GREEN_BR
 			else
-				voteButtons[j].Parent.BackgroundTransparency = 0.2
+				voteButtons[j].Parent.BackgroundTransparency = 0.1
 				voteButtons[j].TextColor3 = Color3.fromRGB(200, 210, 195)
 			end
 		end
@@ -350,7 +279,7 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 		votingResult.Visible = false
 		votingResult.Text = ""
 		for i = 1, 4 do
-			voteButtons[i].Parent.BackgroundTransparency = 0.2
+			voteButtons[i].Parent.BackgroundTransparency = 0.1
 			voteButtons[i].TextColor3 = Color3.fromRGB(200, 210, 195)
 			voteCounts[i].Text = "0"
 			voteButtons[i].Text = data.options[i] or ("Option " .. i)
@@ -437,7 +366,7 @@ shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Shop") end)
 mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 
 -- =================================================================
--- INIT: Start in lobby with flybys
+-- INIT: Start in lobby
 -- =================================================================
 showLobby()
-print("[MainUI] v4 loaded - Hide From The Infected Killer!")
+print("[MainUI] v5 loaded - Hide From The Infected Killer!")
