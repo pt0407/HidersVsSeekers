@@ -1,10 +1,12 @@
 --[[
 	RoundManager - Hider/Seeker Game
 	---------------------------------
-	- Rounds last 1 minute 45 seconds (105s)
+	- Rounds last 2 minutes (120s)
+	- Seekers frozen for first 15 seconds (infection phase: 2:00 to 1:45)
+	- After voting ends, 10s cinematic camera flythrough before spawning
 	- Every 30 seconds all alive players are pinged (highlight through walls)
-	- Seekers: forced gun equip, upgrade weapon on each kill
-	- Hiders: custom animations, eliminated on death (out for the round)
+	- Seekers: forced gun equip (R700 hunting rifle)
+	- Hiders: 120 HP, flashlight, eliminated on death (out for the round)
 	- Seekers win by eliminating all hiders; Hiders win by surviving the timer
 ]]
 
@@ -30,7 +32,9 @@ local mapVote        = ReplicatedStorage:WaitForChild("MapVote")
 local SEEKER_WEAPON = "R700"
 
 -- Config
-local ROUND_DURATION      = 105   -- 1m45s
+local ROUND_DURATION      = 120   -- 2m00s
+local SEEKER_FREEZE_TIME  = 15    -- seekers frozen for first 15s (infection phase)
+local CINEMATIC_DURATION  = 10    -- map flythrough camera duration
 local PING_INTERVAL       = 30    -- ping every 30s
 local PING_DURATION       = 3     -- highlight lasts 3s
 local INTERMISSION_TIME   = 10    -- seconds between rounds
@@ -48,9 +52,10 @@ local roundActive   = false
 local roundTime      = 0
 local timeSincePing  = 0
 local seekerKills    = {}  -- [player] = kill count
-local testingMode    = false  -- OFF by default for normal play
+local testingMode    = false  -- OFF by default
 local mapLoaded      = false
 local originalLighting = {}
+local seekerFrozen   = false  -- whether seekers are currently frozen
 
 -- Map voting
 local MAP_OPTIONS = {
@@ -136,7 +141,7 @@ local function loadCharacter(player)
 		end
 
 		if targetSpawn then
-			humanoidRootPart.CFrame = targetSpawn.CFrame + Vector3.new(0, 3, 0)
+			humanoidRootPart.CFrame = targetSpawn.CFrame + Vector3.new(0, 5, 0)
 		end
 	end
 end
@@ -147,6 +152,14 @@ end
 
 local function broadcast(event, data)
 	gameEvent:FireAllClients(event, data)
+end
+
+local function broadcastToTeam(team, event, data)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Team == team then
+			gameEvent:FireClient(p, event, data)
+		end
+	end
 end
 
 ----------------------------------------------------------------
@@ -186,20 +199,20 @@ end
 local function applyNightAtmosphere()
 	Lighting.TimeOfDay = "02:00:00"
 	Lighting.ClockTime = 2
-	Lighting.Ambient = Color3.fromRGB(20, 22, 28)
-	Lighting.OutdoorAmbient = Color3.fromRGB(25, 28, 35)
+	Lighting.Ambient = Color3.fromRGB(45, 50, 60)
+	Lighting.OutdoorAmbient = Color3.fromRGB(50, 55, 70)
 	Lighting.Brightness = 1
-	Lighting.FogStart = 10
-	Lighting.FogEnd = 60
-	Lighting.FogColor = Color3.fromRGB(30, 32, 38)
+	Lighting.FogStart = 25
+	Lighting.FogEnd = 90
+	Lighting.FogColor = Color3.fromRGB(80, 85, 95)
 	Lighting.ExposureCompensation = -0.2
 	Lighting.EnvironmentDiffuseScale = 0.3
 	Lighting.EnvironmentSpecularScale = 0.3
 	local atmosphere = Lighting:FindFirstChild("Atmosphere")
 	if atmosphere then
-		atmosphere.Density = 0.5
-		atmosphere.Color = Color3.fromRGB(25, 28, 35)
-		atmosphere.Decay = Color3.fromRGB(15, 15, 20)
+		atmosphere.Density = 0.35
+		atmosphere.Color = Color3.fromRGB(90, 95, 110)
+		atmosphere.Decay = Color3.fromRGB(60, 55, 50)
 		atmosphere.Glare = 0
 		atmosphere.Haze = 3
 	end
@@ -245,7 +258,7 @@ local function loadMap()
 	-- Save and remove all unrelated workspace objects
 	savedWorkspaceObjects = {}
 	for _, child in ipairs(workspace:GetChildren()) do
-		if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "ACS_WorkSpace" and child.Name ~= "DummySpawners" and not child:IsA("SpawnLocation") then
+		if not child:IsA("Camera") and not child:IsA("Terrain") then
 			table.insert(savedWorkspaceObjects, child)
 			child.Parent = ServerStorage
 		end
@@ -391,7 +404,6 @@ local function handleAdminAction(player, action, arg, arg2)
 			sendToPlayer(player, "Testing mode is OFF. Enable it first.")
 			return
 		end
-		-- arg = player name, arg2 = team name
 		local targetName = arg
 		local teamName = arg2
 		if not targetName or not teamName then return end
@@ -580,6 +592,42 @@ local function giveSeekerWeapon(player)
 end
 
 ----------------------------------------------------------------
+-- Seeker freeze management
+----------------------------------------------------------------
+
+local function freezeSeekers()
+	seekerFrozen = true
+	broadcastToTeam(seekersTeam, "seekerFreeze", true)
+	-- Also set WalkSpeed to 0 server-side as backup
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Team == seekersTeam and p.Character then
+			local hum = p.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.WalkSpeed = 0
+				hum.JumpPower = 0
+				hum.JumpHeight = 0
+			end
+		end
+	end
+end
+
+local function unfreezeSeekers()
+	seekerFrozen = false
+	broadcastToTeam(seekersTeam, "seekerUnfreeze", true)
+	-- Restore WalkSpeed server-side
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Team == seekersTeam and p.Character then
+			local hum = p.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.WalkSpeed = 16
+				hum.JumpPower = 50
+				hum.JumpHeight = 7.2
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------
 -- Ping system
 ----------------------------------------------------------------
 
@@ -642,6 +690,16 @@ local function setupPlayer(player)
 
 	if player.Team == seekersTeam then
 		giveSeekerWeapon(player)
+		-- If seekers are currently frozen, re-freeze this player
+		if seekerFrozen then
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.WalkSpeed = 0
+				hum.JumpPower = 0
+				hum.JumpHeight = 0
+			end
+			gameEvent:FireClient(player, "seekerFreeze", true)
+		end
 	elseif player.Team == hidersTeam then
 		clearTools(player)
 		-- Hiders have 120 HP so they survive 3 gunshots
@@ -739,7 +797,13 @@ startRound = function()
 	end
 
 	broadcast("mapAnnouncement", "Abandoned Camp")
-	broadcast("notification", "Round Started! Seekers - find the hiders!")
+
+	-- === SEEKER FREEZE + INFECTION PHASE ===
+	-- Freeze seekers for first 15 seconds (2:00 to 1:45)
+	-- During this time, infection animation plays for seekers
+	freezeSeekers()
+	broadcastToTeam(seekersTeam, "infectionStart", SEEKER_FREEZE_TIME)
+	broadcast("notification", "Seekers are being infected! Hiders, find your spots!")
 
 	-- Round timer loop
 	task.spawn(function()
@@ -747,6 +811,14 @@ startRound = function()
 			local mins = math.floor(roundTime / 60)
 			local secs = roundTime % 60
 			broadcast("timer", string.format("Time: %d:%02d", mins, secs))
+
+			-- Unfreeze seekers when freeze time is over
+			if seekerFrozen and (ROUND_DURATION - roundTime) >= SEEKER_FREEZE_TIME then
+				unfreezeSeekers()
+				broadcastToTeam(seekersTeam, "infectionEnd", true)
+				broadcast("notification", "Seekers unleashed! Find the hiders!")
+			end
+
 			timeSincePing = timeSincePing + 1
 			if timeSincePing >= PING_INTERVAL then
 				timeSincePing = 0
@@ -819,7 +891,25 @@ startVoting = function()
 		startVoting()  -- Restart voting
 	else
 		broadcast("votingEnd", {winner = winner.name, restart = false})
-		task.wait(2)
+
+		-- === CINEMATIC PHASE ===
+		-- Load the map first, then broadcast cinematicStart so clients can
+		-- fly their camera around the map for CINEMATIC_DURATION seconds
+		task.wait(2)  -- let voting result display
+
+		loadMap()
+
+		-- Broadcast cinematic start to all clients
+		broadcast("cinematicStart", winner.name)
+		print("[HiderSeeker] Cinematic started for: " .. winner.name)
+
+		-- Wait for cinematic duration
+		task.wait(CINEMATIC_DURATION)
+
+		-- End cinematic and start the round (spawn players)
+		broadcast("cinematicEnd", true)
+		print("[HiderSeeker] Cinematic ended, starting round")
+
 		startRound()
 	end
 end
@@ -827,6 +917,12 @@ end
 endRound = function(message)
 	if not roundActive then return end
 	roundActive = false
+
+	-- Unfreeze seekers and stop infection if active
+	if seekerFrozen then
+		unfreezeSeekers()
+		broadcastToTeam(seekersTeam, "infectionEnd", true)
+	end
 
 	broadcast("roundEnd", message)
 	print("[HiderSeeker] " .. message)
@@ -921,6 +1017,7 @@ end)
 ----------------------------------------------------------------
 -- Admin RemoteEvent handler
 ----------------------------------------------------------------
+
 adminAction.OnServerEvent:Connect(function(player, action, arg, arg2)
 	handleAdminAction(player, action, arg, arg2)
 end)
