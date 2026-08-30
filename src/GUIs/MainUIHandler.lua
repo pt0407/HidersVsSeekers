@@ -1,8 +1,9 @@
--- MainUIHandler v3 - Hide From The Infected Killer!
--- Piggy-style: fully opaque lobby screen, no game world visible in menu
+-- MainUIHandler v4 - Hide From The Infected Killer!
+-- Piggy-style opaque lobby with ViewportFrame map previews
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -14,10 +15,17 @@ local mapVote = ReplicatedStorage:WaitForChild("MapVote")
 
 local gui = script.Parent
 local background = gui:WaitForChild("Background")
+local viewport = gui:WaitForChild("MapViewport")
 local topBar = gui:WaitForChild("TopBar")
 local bottomBar = gui:WaitForChild("BottomBar")
-local centerPanel = gui:WaitForChild("CenterPanel")
+local gameTitle = gui:WaitForChild("GameTitle")
+local statusText = gui:WaitForChild("StatusText")
+local playerCountLabel = gui:WaitForChild("PlayerCount")
 local votingPanel = gui:WaitForChild("VotingPanel")
+local selectedOverlay = gui:WaitForChild("SelectedOverlay")
+local selectedText = selectedOverlay:WaitForChild("SelectedText")
+local loadingBarBg = selectedOverlay:WaitForChild("LoadingBarBg")
+local loadingBar = loadingBarBg:WaitForChild("LoadingBar")
 local timerLabel = gui:WaitForChild("TimerLabel")
 local announceFrame = gui:WaitForChild("AnnounceFrame")
 local announceText = announceFrame:WaitForChild("AnnounceText")
@@ -28,18 +36,11 @@ local infectionProgress = infectionOverlay:WaitForChild("InfectionProgress")
 local infectionBar = infectionProgress:WaitForChild("InfectionBar")
 local cinematicLabel = gui:WaitForChild("CinematicLabel")
 
-local gameTitle = centerPanel:WaitForChild("GameTitle")
-local statusText = centerPanel:WaitForChild("StatusText")
-local playersLabel = centerPanel:WaitForChild("PlayerCountFrame"):WaitForChild("PlayersLabel")
-local mapLabel = centerPanel:WaitForChild("MapInfoFrame"):WaitForChild("MapLabel")
-local hintLabel = centerPanel:WaitForChild("HintLabel")
-
 local coinsLabel = topBar:WaitForChild("CoinsFrame"):WaitForChild("CoinsLabel")
-local settingsBtn = topBar:WaitForChild("SettingsBtn")
-local shopBtn = topBar:WaitForChild("ShopBtn")
-local skinsBtn = bottomBar:WaitForChild("SkinsBtn")
-local mapsBtn = bottomBar:WaitForChild("MapsBtn")
-local notesBtn = bottomBar:WaitForChild("NotesBtn")
+local premiumShopBtn = topBar:WaitForChild("PremiumShopBtn")
+local notesBtn = topBar:WaitForChild("NotesBtn")
+local shopBtn = bottomBar:WaitForChild("BtnContainer"):WaitForChild("ShopBtn")
+local mapsBtn = bottomBar:WaitForChild("BtnContainer"):WaitForChild("MapsBtn")
 
 local votingTitle = votingPanel:WaitForChild("VotingTitle")
 local votingTimer = votingPanel:WaitForChild("VotingTimer")
@@ -51,37 +52,141 @@ local COL_RED_BR = Color3.fromRGB(180, 35, 35)
 local COL_GREEN = Color3.fromRGB(25, 70, 35)
 local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
 
--- === Lobby mode: show opaque background + center panel ===
+-- =================================================================
+-- VIEWPORT MAP PREVIEW SYSTEM
+-- =================================================================
+local vpCamera = viewport.CurrentCamera
+local viewportModel = nil
+local flybyActive = false
+local flybyThread = nil
+
+local function loadMapIntoViewport()
+	if viewportModel then viewportModel:Destroy() end
+
+	local maps = ServerStorage:FindFirstChild("Maps")
+	if not maps then return end
+	local abandonedCamp = maps:FindFirstChild("AbandonedCamp")
+	if not abandonedCamp then return end
+	local mapTemplate = abandonedCamp:FindFirstChild("Abandoned Camp Map")
+	if not mapTemplate then return end
+
+	viewportModel = mapTemplate:Clone()
+	viewportModel.Parent = viewport
+
+	if vpCamera then
+		vpCamera.CFrame = CFrame.new(Vector3.new(150, 580, 250), Vector3.new(31, 501, 200))
+	end
+end
+
+local function startFlyby()
+	if flybyActive then return end
+	flybyActive = true
+
+	if not viewportModel then
+		loadMapIntoViewport()
+	end
+
+	flybyThread = task.spawn(function()
+		local angle = 0
+		local radius = 300
+		local centerY = 560
+		local centerX = 31
+		local centerZ = 200
+
+		while flybyActive do
+			angle = angle + 0.003
+			local x = centerX + math.cos(angle) * radius
+			local z = centerZ + math.sin(angle) * radius
+			local y = centerY + math.sin(angle * 0.5) * 30
+
+			if vpCamera then
+				vpCamera.CFrame = CFrame.new(Vector3.new(x, y, z), Vector3.new(centerX, 501, centerZ))
+			end
+			task.wait(0.03)
+		end
+	end)
+end
+
+local function stopFlyby()
+	flybyActive = false
+	if flybyThread then
+		task.cancel(flybyThread)
+		flybyThread = nil
+	end
+end
+
+-- =================================================================
+-- LOBBY / GAME STATE MANAGEMENT
+-- =================================================================
 local function showLobby()
 	background.Visible = true
+	viewport.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
-	centerPanel.Visible = true
+	gameTitle.Visible = true
+	statusText.Visible = true
+	playerCountLabel.Visible = true
+	votingPanel.Visible = false
+	selectedOverlay.Visible = false
+	timerLabel.Visible = false
+	startFlyby()
 end
 
--- === Game mode: hide everything except timer/HUD ===
 local function hideLobby()
 	background.Visible = false
-	centerPanel.Visible = false
+	viewport.Visible = false
+	gameTitle.Visible = false
+	statusText.Visible = false
+	playerCountLabel.Visible = false
 	votingPanel.Visible = false
+	selectedOverlay.Visible = false
+	stopFlyby()
 end
 
--- === Update player count ===
+local function showVoting()
+	background.Visible = true
+	viewport.Visible = true
+	topBar.Visible = true
+	bottomBar.Visible = true
+	gameTitle.Visible = false
+	statusText.Visible = false
+	playerCountLabel.Visible = false
+	votingPanel.Visible = true
+	selectedOverlay.Visible = false
+	timerLabel.Visible = false
+	startFlyby()
+end
+
+local function showSelected(mapName)
+	votingPanel.Visible = false
+	selectedOverlay.Visible = true
+	selectedText.Text = mapName .. " selected!"
+	loadingBar.Size = UDim2.new(0, 0, 1, 0)
+
+	local tween = TweenService:Create(loadingBar, TweenInfo.new(2, Enum.EasingStyle.Linear), {Size = UDim2.new(1, 0, 1, 0)})
+	tween:Play()
+end
+
+-- =================================================================
+-- PLAYER COUNT
+-- =================================================================
 local function updatePlayerCount()
-	playersLabel.Text = "Players: " .. #Players:GetPlayers()
+	playerCountLabel.Text = "Players: " .. #Players:GetPlayers()
 end
 
 Players.PlayerAdded:Connect(updatePlayerCount)
 Players.PlayerRemoving:Connect(updatePlayerCount)
 updatePlayerCount()
 
--- === Notification ===
+-- =================================================================
+-- NOTIFICATION
+-- =================================================================
 local notifHideTask = nil
 local function showNotification(text)
 	notifLabel.Text = text
 	notifLabel.Visible = true
 	notifLabel.TextTransparency = 0
-	notifLabel.BackgroundTransparency = 0
+	notifLabel.BackgroundTransparency = 0.2
 	if notifHideTask then task.cancel(notifHideTask) end
 	notifHideTask = task.delay(4, function()
 		local tween = TweenService:Create(notifLabel, TweenInfo.new(0.5), {TextTransparency = 1, BackgroundTransparency = 1})
@@ -90,7 +195,9 @@ local function showNotification(text)
 	end)
 end
 
--- === Announcement ===
+-- =================================================================
+-- ANNOUNCEMENT
+-- =================================================================
 local function showAnnouncement(text)
 	announceText.Text = text
 	announceFrame.Visible = true
@@ -103,7 +210,9 @@ local function showAnnouncement(text)
 	t3.Completed:Connect(function() announceFrame.Visible = false end)
 end
 
--- === Cinematic camera ===
+-- =================================================================
+-- CINEMATIC CAMERA
+-- =================================================================
 local cinematicActive = false
 
 local function startCinematic(mapName)
@@ -112,8 +221,14 @@ local function startCinematic(mapName)
 	cinematicLabel.Text = mapName
 	hideLobby()
 	task.wait(0.5)
+
 	local map = Workspace:FindFirstChild("Abandoned Camp Map")
-	if not map then cinematicActive = false cinematicLabel.Visible = false return end
+	if not map then
+		cinematicActive = false
+		cinematicLabel.Visible = false
+		return
+	end
+
 	local waypoints = {
 		{pos = Vector3.new(-200, 560, 100), look = Vector3.new(-35, 501, -5)},
 		{pos = Vector3.new(100, 560, 150), look = Vector3.new(31, 501, 125)},
@@ -121,9 +236,11 @@ local function startCinematic(mapName)
 		{pos = Vector3.new(-100, 560, 420), look = Vector3.new(-55, 501, 400)},
 		{pos = Vector3.new(-150, 560, 250), look = Vector3.new(-210, 501, 215)},
 	}
+
 	camera.CameraType = Enum.CameraType.Scriptable
 	local duration = 10
 	local tpw = duration / #waypoints
+
 	for i, wp in ipairs(waypoints) do
 		if not cinematicActive then break end
 		if i == 1 then
@@ -134,6 +251,7 @@ local function startCinematic(mapName)
 		end
 		if i < #waypoints and cinematicActive then task.wait(tpw * 0.3) end
 	end
+
 	cinematicActive = false
 	cinematicLabel.Visible = false
 	camera.CameraType = Enum.CameraType.Custom
@@ -145,7 +263,9 @@ local function stopCinematic()
 	camera.CameraType = Enum.CameraType.Custom
 end
 
--- === Infection overlay ===
+-- =================================================================
+-- INFECTION OVERLAY
+-- =================================================================
 local infectionActive = false
 
 local function startInfection(duration)
@@ -181,7 +301,9 @@ local function stopInfection()
 	infectionOverlay.BackgroundTransparency = 1
 end
 
--- === Seeker freeze ===
+-- =================================================================
+-- SEEKER FREEZE
+-- =================================================================
 local function freezeCharacter()
 	local char = player.Character
 	if not char then return end
@@ -196,7 +318,9 @@ local function unfreezeCharacter()
 	if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 hum.JumpHeight = 7.2 end
 end
 
--- === Vote buttons ===
+-- =================================================================
+-- VOTE BUTTONS
+-- =================================================================
 local voteButtons = {}
 local voteCounts = {}
 for i = 1, 4 do
@@ -210,23 +334,23 @@ for i = 1, 4 do
 				voteButtons[j].Parent.BackgroundTransparency = 0
 				voteButtons[j].TextColor3 = COL_GREEN_BR
 			else
-				voteButtons[j].Parent.BackgroundTransparency = 0.3
+				voteButtons[j].Parent.BackgroundTransparency = 0.2
 				voteButtons[j].TextColor3 = Color3.fromRGB(200, 210, 195)
 			end
 		end
 	end)
 end
 
--- === GameEvent handler ===
+-- =================================================================
+-- GAME EVENT HANDLER
+-- =================================================================
 gameEvent.OnClientEvent:Connect(function(event, data)
 	if event == "votingStart" then
-		-- Still in lobby, show voting panel over background
-		centerPanel.Visible = false
-		votingPanel.Visible = true
+		showVoting()
 		votingResult.Visible = false
 		votingResult.Text = ""
 		for i = 1, 4 do
-			voteButtons[i].Parent.BackgroundTransparency = 0.3
+			voteButtons[i].Parent.BackgroundTransparency = 0.2
 			voteButtons[i].TextColor3 = Color3.fromRGB(200, 210, 195)
 			voteCounts[i].Text = "0"
 			voteButtons[i].Text = data.options[i] or ("Option " .. i)
@@ -242,18 +366,14 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 	elseif event == "votingEnd" then
 		votingTimer.Text = ""
 		if data.restart then
-			votingResult.Text = data.winner .. " is not available yet! Revoting..."
+			votingResult.Text = data.winner .. " not available! Revoting..."
 			votingResult.TextColor3 = COL_RED_BR
+			votingResult.Visible = true
 		else
-			votingResult.Text = data.winner .. " selected!"
-			votingResult.TextColor3 = COL_GREEN_BR
+			showSelected(data.winner)
 		end
-		votingResult.Visible = true
-		task.wait(3)
-		votingPanel.Visible = false
 
 	elseif event == "cinematicStart" then
-		-- Leave lobby: hide background, show game world for cinematic
 		hideLobby()
 		task.spawn(startCinematic, data)
 
@@ -268,7 +388,6 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 
 	elseif event == "mapAnnouncement" then
 		task.spawn(showAnnouncement, data)
-		mapLabel.Text = "Current Map: " .. data
 
 	elseif event == "notification" then
 		showNotification(data)
@@ -277,15 +396,12 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 		timerLabel.Text = data
 		timerLabel.Visible = true
 		if string.find(data, "Time:") then
-			-- Round active: hide lobby completely
 			hideLobby()
 		elseif string.find(data, "Waiting") then
 			statusText.Text = "Waiting for players..."
-			hintLabel.Text = "Need at least 2 players to start!"
 			showLobby()
 		elseif string.find(data, "Next vote") then
 			statusText.Text = "Intermission"
-			hintLabel.Text = "Vote for the next map to begin!"
 			showLobby()
 		end
 
@@ -294,8 +410,6 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 		stopInfection()
 		stopCinematic()
 		statusText.Text = "Round Over!"
-		hintLabel.Text = "Next vote starting soon..."
-		-- Return to lobby after a delay
 		task.wait(5)
 		showLobby()
 
@@ -310,17 +424,20 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 	end
 end)
 
--- === Button handlers ===
+-- =================================================================
+-- BUTTON HANDLERS
+-- =================================================================
 local function showPlaceholder(title)
 	showNotification(title .. " - Coming Soon!")
 end
 
-settingsBtn.MouseButton1Click:Connect(function() showPlaceholder("Settings") end)
-shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Gamepass Shop") end)
-skinsBtn.MouseButton1Click:Connect(function() showPlaceholder("Skins") end)
-mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
+premiumShopBtn.MouseButton1Click:Connect(function() showPlaceholder("Premium Shop") end)
 notesBtn.MouseButton1Click:Connect(function() showPlaceholder("Notes") end)
+shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Shop") end)
+mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 
--- Start in lobby mode
+-- =================================================================
+-- INIT: Start in lobby with flybys
+-- =================================================================
 showLobby()
-print("[MainUI] v3 loaded - Piggy-style opaque lobby")
+print("[MainUI] v4 loaded - Hide From The Infected Killer!")
