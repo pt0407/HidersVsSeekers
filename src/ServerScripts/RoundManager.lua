@@ -376,21 +376,6 @@ local function giveWeapon(player, weaponName)
 	local newTool = toolTemplate:Clone()
 	newTool.CanBeDropped = false
 	newTool.Parent = player.Backpack
-		if head then
-			local existingLight = head:FindFirstChild("SeekerFlashlight")
-			if not existingLight then
-				local spotLight = Instance.new("SpotLight")
-				spotLight.Name = "SeekerFlashlight"
-				spotLight.Color = Color3.fromRGB(255, 245, 220)
-				spotLight.Range = 80
-				spotLight.Brightness = 8
-				spotLight.Angle = 50
-				spotLight.Face = Enum.NormalId.Front
-				spotLight.Enabled = true
-				spotLight.Parent = head
-			end
-		end
-	end
 	if player.Character and player.Character:FindFirstChild("Humanoid") then
 		player.Character.Humanoid:EquipTool(newTool)
 	end

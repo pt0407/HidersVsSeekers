@@ -1,5 +1,5 @@
--- MainUIHandler v13 - Hide From The Infected Killer!
--- Security camera style lobby: big viewport, scanlines, graining, smooth A-B camera
+-- MainUIHandler v14 - Hide From The Infected Killer!
+-- Security camera lobby: quality POI camera, gloom lighting, cam labels
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -364,20 +364,51 @@ viewport.BorderSizePixel = 0
 viewport.ZIndex = 11
 viewport.Parent = vpContainer
 
+-- === VIEWPORT LIGHTING (gloomy horror atmosphere) ===
+viewport.Ambient = Color3.fromRGB(25, 28, 35)
+viewport.LightColor = Color3.fromRGB(80, 85, 100)
+viewport.LightDirection = Vector3.new(-1, -0.5, -0.3)
+
 local vpCamera = Instance.new("Camera")
 vpCamera.CFrame = CFrame.new(Vector3.new(200, 600, 300), Vector3.new(31, 501, 200))
 vpCamera.Parent = viewport
 viewport.CurrentCamera = vpCamera
 
+-- === GLOOM OVERLAYS ===
+-- Dark vignette (stronger for security monitor feel)
 local vignette = Instance.new("ImageLabel")
 vignette.Name = "Vignette"
 vignette.Size = UDim2.new(1, 0, 1, 0)
 vignette.BackgroundTransparency = 1
 vignette.Image = "rbxassetid://4635150944"
-vignette.ImageTransparency = 0.85
+vignette.ImageTransparency = 0.6
 vignette.ScaleType = Enum.ScaleType.Stretch
 vignette.ZIndex = 12
 vignette.Parent = viewport
+
+-- Gloom gradient (dark blue-green tint from top, simulating night fog)
+local gloomGradient = Instance.new("Frame")
+gloomGradient.Name = "GloomGradient"
+gloomGradient.Size = UDim2.new(1, 0, 1, 0)
+gloomGradient.BackgroundColor3 = Color3.fromRGB(15, 20, 30)
+gloomGradient.BackgroundTransparency = 0.1
+gloomGradient.BorderSizePixel = 0
+gloomGradient.ZIndex = 12
+gloomGradient.Parent = viewport
+
+local gloomGrad = Instance.new("UIGradient")
+gloomGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(10, 15, 25)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(20, 25, 35)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 8, 15)),
+})
+gloomGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.3),
+	NumberSequenceKeypoint.new(0.5, 0.7),
+	NumberSequenceKeypoint.new(1, 0.2),
+})
+gloomGrad.Rotation = 90
+gloomGrad.Parent = gloomGradient
 
 -- === SECURITY CAMERA EFFECTS ===
 -- 1. Scanlines (visible horizontal lines)
@@ -386,7 +417,7 @@ scanlines.Name = "Scanlines"
 scanlines.Size = UDim2.new(1, 0, 1, 0)
 scanlines.BackgroundTransparency = 1
 scanlines.Image = "rbxassetid://4635106144"
-scanlines.ImageTransparency = 0.75
+scanlines.ImageTransparency = 0.7
 scanlines.ScaleType = Enum.ScaleType.Tile
 scanlines.TileSize = UDim2.new(0, 1, 0, 3)
 scanlines.ZIndex = 14
@@ -398,36 +429,32 @@ staticNoise.Name = "StaticNoise"
 staticNoise.Size = UDim2.new(1, 0, 1, 0)
 staticNoise.BackgroundTransparency = 1
 staticNoise.Image = "rbxassetid://4635150944"
-staticNoise.ImageColor3 = Color3.fromRGB(255, 255, 255)
-staticNoise.ImageTransparency = 0.88
+staticNoise.ImageColor3 = Color3.fromRGB(200, 210, 220)
+staticNoise.ImageTransparency = 0.85
 staticNoise.ScaleType = Enum.ScaleType.Tile
 staticNoise.TileSize = UDim2.new(0, 128, 0, 128)
 staticNoise.ZIndex = 15
 staticNoise.Parent = viewport
 
--- Animate the static by shifting tile position randomly
 task.spawn(function()
 	while true do
 		staticNoise.TileSize = UDim2.new(0, math.random(64, 200), 0, math.random(64, 200))
-		staticNoise.ImageTransparency = 0.85 + math.random() * 0.08
+		staticNoise.ImageTransparency = 0.82 + math.random() * 0.08
 		task.wait(0.06)
 	end
 end)
 
--- 3. Vignette (darker edges - security monitor feel)
--- (already added above)
-
--- 4. Subtle green tint overlay (night vision / CCTV feel)
+-- 3. CCTV green tint (night vision feel)
 local cctvTint = Instance.new("Frame")
 cctvTint.Name = "CCTVTint"
 cctvTint.Size = UDim2.new(1, 0, 1, 0)
-cctvTint.BackgroundColor3 = Color3.fromRGB(60, 120, 80)
-cctvTint.BackgroundTransparency = 0.92
+cctvTint.BackgroundColor3 = Color3.fromRGB(40, 80, 60)
+cctvTint.BackgroundTransparency = 0.88
 cctvTint.BorderSizePixel = 0
 cctvTint.ZIndex = 13
 cctvTint.Parent = viewport
 
--- 5. Timecode display (bottom right of viewport)
+-- 4. Timecode display (bottom right of viewport)
 local timecode = Instance.new("TextLabel")
 timecode.Name = "Timecode"
 timecode.Size = UDim2.new(0, 180, 0, 18)
@@ -452,6 +479,20 @@ task.spawn(function()
 		task.wait(0.5)
 	end
 end)
+
+-- 5. Camera label (top left, changes with viewpoint)
+local camLabel = Instance.new("TextLabel")
+camLabel.Name = "CamLabel"
+camLabel.Size = UDim2.new(0, 200, 0, 18)
+camLabel.Position = UDim2.new(0, 10, 0, 4)
+camLabel.BackgroundTransparency = 1
+camLabel.Text = "CAM-01"
+camLabel.TextColor3 = COL_TEXT_DIM
+camLabel.TextScaled = true
+camLabel.Font = Enum.Font.Code
+camLabel.TextXAlignment = Enum.TextXAlignment.Left
+camLabel.ZIndex = 16
+camLabel.Parent = viewport
 
 -- Voting panel
 local votingPanel = Instance.new("Frame")
@@ -789,24 +830,18 @@ local viewportModel = nil
 local showcaseActive = false
 local showcaseThread = nil
 
--- 8 specific viewpoints around real map elements
+-- 5 quality viewpoints focused on specific map landmarks
 local viewpoints = {
-	-- Watchtower close-up
-	{pos = Vector3.new(180, 620, 80), look = Vector3.new(121, 540, 153)},
-	-- North camp: tents + soldiers + bonfire
-	{pos = Vector3.new(50, 540, -70), look = Vector3.new(-30, 502, 0)},
-	-- Command tent + central bonfire
-	{pos = Vector3.new(90, 540, 60), look = Vector3.new(20, 502, 130)},
-	-- South camp: tents + soldiers + bonfire
-	{pos = Vector3.new(60, 540, 490), look = Vector3.new(-50, 502, 400)},
-	-- West tent + soldier
-	{pos = Vector3.new(-290, 540, 160), look = Vector3.new(-220, 502, 200)},
-	-- East bonfire + soldier
-	{pos = Vector3.new(270, 540, 360), look = Vector3.new(200, 502, 250)},
-	-- Forest edge
-	{pos = Vector3.new(430, 590, 310), look = Vector3.new(390, 530, 200)},
-	-- Full overview
-	{pos = Vector3.new(80, 720, 520), look = Vector3.new(0, 501, 200)},
+	-- 1. Watchtower (tallest structure - establishing shot)
+	{pos = Vector3.new(180, 600, 60), look = Vector3.new(120, 548, 130), label = "CAM-01 // WATCHTOWER"},
+	-- 2. Central bonfire + command tent (heart of camp)
+	{pos = Vector3.new(80, 560, 220), look = Vector3.new(15, 503, 135), label = "CAM-02 // COMMAND TENT"},
+	-- 3. South camp: tents + bonfire + soldiers
+	{pos = Vector3.new(50, 560, 500), look = Vector3.new(-40, 503, 410), label = "CAM-03 // SOUTH CAMP"},
+	-- 4. West tent + soldier + blood
+	{pos = Vector3.new(-310, 560, 250), look = Vector3.new(-210, 503, 215), label = "CAM-04 // WEST PERIMETER"},
+	-- 5. East bonfire + jeeps + soldier
+	{pos = Vector3.new(280, 560, 330), look = Vector3.new(195, 503, 240), label = "CAM-05 // EAST BONFIRE"},
 }
 
 local function loadMapIntoViewport()
@@ -842,6 +877,7 @@ local function startShowcase()
 		local currentPos = viewpoints[1].pos
 		local currentLook = viewpoints[1].look
 		vpCamera.CFrame = CFrame.new(currentPos, currentLook)
+		camLabel.Text = viewpoints[1].label
 
 		while showcaseActive do
 			-- Hold at current viewpoint (NO shake, just still)
@@ -874,6 +910,7 @@ local function startShowcase()
 			if not showcaseActive then break end
 			currentPos = targetPos
 			currentLook = targetLook
+			camLabel.Text = viewpoints[currentIndex].label
 		end
 	end)
 end
@@ -1218,4 +1255,4 @@ mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 -- INIT
 -- =================================================================
 showLobby()
-print("[MainUI] v13 loaded - Hide From The Infected Killer!")
+print("[MainUI] v14 loaded - Hide From The Infected Killer!")
