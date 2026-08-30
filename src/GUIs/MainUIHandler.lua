@@ -1,4 +1,4 @@
--- MainUIHandler v10 - Hide From The Infected Killer!
+-- MainUIHandler v11 - Hide From The Infected Killer!
 -- Polished Piggy-style lobby: framed map preview, readable text, atmospheric effects
 
 local Players = game:GetService("Players")
@@ -237,10 +237,10 @@ local mapsBtn = makeBtn(bottomContainer, "MapsBtn", "MAPS", 120, COL_GREEN, 2)
 local titleBackdrop = Instance.new("Frame")
 titleBackdrop.Name = "TitleBackdrop"
 titleBackdrop.AnchorPoint = Vector2.new(0.5, 0)
-titleBackdrop.Size = UDim2.new(0, 600, 0, 110)
-titleBackdrop.Position = UDim2.new(0.5, 0, 0, 55)
+titleBackdrop.Size = UDim2.new(0, 650, 0, 100)
+titleBackdrop.Position = UDim2.new(0.5, 0, 0, 50)
 titleBackdrop.BackgroundColor3 = COL_BG_DARK
-titleBackdrop.BackgroundTransparency = 0.2
+titleBackdrop.BackgroundTransparency = 0.25
 --titleBackdrop.BorderSizePixel = 0
 titleBackdrop.ZIndex = 10
 corner(titleBackdrop, 8)
@@ -304,33 +304,50 @@ playerCountLabel.Parent = gui
 local vpContainer = Instance.new("Frame")
 vpContainer.Name = "VPContainer"
 vpContainer.AnchorPoint = Vector2.new(0.5, 0.5)
-vpContainer.Size = UDim2.new(0, 560, 0, 280)
+vpContainer.Size = UDim2.new(0, 640, 0, 320)
 vpContainer.Position = UDim2.new(0.5, 0, 0.5, 35)
 vpContainer.BackgroundColor3 = COL_BG_DARK
 vpContainer.BackgroundTransparency = 0.2
 --vpContainer.BorderSizePixel = 0
 vpContainer.ZIndex = 10
-corner(vpContainer, 8)
+corner(vpContainer, 10)
 stroke(vpContainer, COL_RED, 2)
 vpContainer.Parent = gui
 
 local vpTitle = Instance.new("TextLabel")
 vpTitle.Name = "VPTitle"
-vpTitle.Size = UDim2.new(1, 0, 0, 22)
-vpTitle.Position = UDim2.new(0, 0, 0, 6)
-vpTitle.Text = "MAP PREVIEW"
+vpTitle.Size = UDim2.new(1, -30, 0, 22)
+vpTitle.Position = UDim2.new(0, 15, 0, 6)
+vpTitle.Text = "CAM-01  //  ABANDONED CAMP"
 vpTitle.TextColor3 = COL_RED_BR
 vpTitle.BackgroundTransparency = 1
 vpTitle.TextScaled = true
 vpTitle.Font = FONT_TITLE
+vpTitle.TextXAlignment = Enum.TextXAlignment.Left
 vpTitle.ZIndex = 13
 vpTitle.Parent = vpContainer
+
+-- Blinking recording dot
+local recDot = Instance.new("Frame")
+recDot.Name = "RecDot"
+recDot.Size = UDim2.new(0, 8, 0, 8)
+recDot.Position = UDim2.new(1, -16, 0, 7)
+recDot.BackgroundColor3 = COL_RED_BR
+recDot.BorderSizePixel = 0
+recDot.ZIndex = 14
+recDot.Parent = vpTitle
+corner(recDot, 4)
+
+local recPulse = TweenService:Create(recDot, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+	BackgroundTransparency = NumberSequence.new(0.3, 0.8)
+})
+recPulse:Play()
 
 local viewport = Instance.new("ViewportFrame")
 viewport.Name = "MapViewport"
 viewport.Size = UDim2.new(1, -20, 1, -40)
 viewport.Position = UDim2.new(0, 10, 0, 32)
-viewport.BackgroundColor3 = Color3.fromRGB(5, 7, 5)
+viewport.BackgroundColor3 = Color3.fromRGB(8, 10, 8)
 viewport.BackgroundTransparency = 0
 viewport.BorderSizePixel = 0
 viewport.ZIndex = 11
@@ -346,10 +363,35 @@ vignette.Name = "Vignette"
 vignette.Size = UDim2.new(1, 0, 1, 0)
 vignette.BackgroundTransparency = 1
 vignette.Image = "rbxassetid://4635150944"
-vignette.ImageTransparency = 0.6
+vignette.ImageTransparency = 0.7
 vignette.ScaleType = Enum.ScaleType.Stretch
 vignette.ZIndex = 12
 vignette.Parent = viewport
+
+-- Atmospheric fog overlay (ground fog + edge vignette, subtle)
+local fogOverlay = Instance.new("Frame")
+fogOverlay.Name = "FogOverlay"
+fogOverlay.Size = UDim2.new(1, 0, 1, 0)
+fogOverlay.BackgroundTransparency = 1
+fogOverlay.BorderSizePixel = 0
+fogOverlay.ZIndex = 12
+fogOverlay.Parent = viewport
+
+local fogGradient = Instance.new("UIGradient")
+fogGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(8, 12, 10)),
+	ColorSequenceKeypoint.new(0.3, Color3.fromRGB(15, 20, 16)),
+	ColorSequenceKeypoint.new(0.7, Color3.fromRGB(15, 20, 16)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 12, 10)),
+})
+fogGradient.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.25),
+	NumberSequenceKeypoint.new(0.3, 0.55),
+	NumberSequenceKeypoint.new(0.7, 0.55),
+	NumberSequenceKeypoint.new(1, 0.25),
+})
+fogGradient.Rotation = 90
+fogGradient.Parent = fogOverlay
 
 -- Atmospheric dust particles overlay
 local dustFrame = Instance.new("Frame")
@@ -392,13 +434,13 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- Scanlines overlay
+-- Scanlines overlay (subtle)
 local scanlines = Instance.new("ImageLabel")
 scanlines.Name = "Scanlines"
 scanlines.Size = UDim2.new(1, 0, 1, 0)
 scanlines.BackgroundTransparency = 1
 scanlines.Image = "rbxassetid://4635106144"
-scanlines.ImageTransparency = 0.92
+scanlines.ImageTransparency = 0.95
 scanlines.ScaleType = Enum.ScaleType.Tile
 scanlines.TileSize = UDim2.new(0, 1, 0, 4)
 scanlines.ZIndex = 14
@@ -787,37 +829,48 @@ local function startShowcase()
 
 	showcaseThread = task.spawn(function()
 		local currentIndex = 1
-		local timePerView = 5
-		local transitionTime = 2
+		local holdTime = 4
+		local transitionTime = 1.5
 
-		vpCamera.CFrame = CFrame.new(viewpoints[1].pos, viewpoints[1].look)
+		local currentPos = viewpoints[1].pos
+		local currentLook = viewpoints[1].look
+		vpCamera.CFrame = CFrame.new(currentPos, currentLook)
 
 		while showcaseActive do
-			local vp = viewpoints[currentIndex]
-			local startPos = vp.pos
-			local startLook = vp.look
-			local startTime = tick()
-
-			-- Gentle drift at this viewpoint
-			while tick() - startTime < timePerView and showcaseActive do
-				local t = (tick() - startTime) / timePerView
-				local swayX = math.sin(t * math.pi * 2) * 10
-				local swayY = math.sin(t * math.pi) * 6
-				vpCamera.CFrame = CFrame.new(startPos + Vector3.new(swayX, swayY, 0), startLook)
+			-- Hold at current viewpoint with gentle drift
+			local holdStart = tick()
+			while tick() - holdStart < holdTime and showcaseActive do
+				local t = (tick() - holdStart) / holdTime
+				local swayX = math.sin(t * math.pi * 2) * 8
+				local swayY = math.sin(t * math.pi * 1.5) * 4
+				vpCamera.CFrame = CFrame.new(currentPos + Vector3.new(swayX, swayY, 0), currentLook)
 				task.wait(0.03)
 			end
 
 			if not showcaseActive then break end
 
-			currentIndex = currentIndex + 1
-			if currentIndex > #viewpoints then currentIndex = 1 end
-
+			-- Move to next viewpoint
+			currentIndex = currentIndex % #viewpoints + 1
 			local nextVp = viewpoints[currentIndex]
-			local tween = TweenService:Create(vpCamera, TweenInfo.new(transitionTime, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-				CFrame = CFrame.new(nextVp.pos, nextVp.look)
-			})
-			tween:Play()
-			tween.Completed:Wait()
+			local targetPos = nextVp.pos
+			local targetLook = nextVp.look
+
+			-- Manual interpolation (more reliable than TweenService for ViewportFrame cameras)
+			local transStart = tick()
+			local startPos = currentPos
+			local startLook = currentLook
+			while tick() - transStart < transitionTime and showcaseActive do
+				local t = (tick() - transStart) / transitionTime
+				local smoothT = 0.5 - 0.5 * math.cos(t * math.pi)  -- ease in-out sine
+				local pos = startPos:Lerp(targetPos, smoothT)
+				local look = startLook:Lerp(targetLook, smoothT)
+				vpCamera.CFrame = CFrame.new(pos, look)
+				task.wait(0.03)
+			end
+
+			if not showcaseActive then break end
+			currentPos = targetPos
+			currentLook = targetLook
 		end
 	end)
 end
@@ -1162,4 +1215,4 @@ mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 -- INIT
 -- =================================================================
 showLobby()
-print("[MainUI] v10 loaded - Hide From The Infected Killer!")
+print("[MainUI] v11 loaded - Hide From The Infected Killer!")
