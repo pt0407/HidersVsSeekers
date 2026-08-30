@@ -1,10 +1,11 @@
--- MainUIHandler v6 - Hide From The Infected Killer!
--- ViewportFrame loads map from ReplicatedStorage (replicated by MapReplicator server script)
+-- MainUIHandler v7 - Hide From The Infected Killer!
+-- Hides ACS HUD in lobby, cycles between map showcase viewpoints with atmosphere
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
@@ -51,20 +52,61 @@ local COL_GREEN = Color3.fromRGB(25, 70, 35)
 local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
 
 -- =================================================================
--- VIEWPORT MAP PREVIEW
+-- ACS HUD MANAGEMENT - hide in lobby, show in round
+-- =================================================================
+local acsHUDs = nil
+
+local function findACSHUDs()
+	local engine = ReplicatedStorage:FindFirstChild("ACS_Engine")
+	if not engine then return nil end
+	local hud = engine:FindFirstChild("HUD")
+	if not hud then return nil end
+	return hud
+end
+
+local function hideACSHUDs()
+	local playerGui = player:WaitForChild("PlayerGui")
+	for _, name in ipairs({"StatusUI", "CombatLog", "GPShud"}) do
+		local sg = playerGui:FindFirstChild(name)
+		if sg and sg:IsA("ScreenGui") then
+			sg.Enabled = false
+		end
+	end
+end
+
+local function showACSHUDs()
+	local playerGui = player:WaitForChild("PlayerGui")
+	for _, name in ipairs({"StatusUI", "CombatLog", "GPShud"}) do
+		local sg = playerGui:FindFirstChild(name)
+		if sg and sg:IsA("ScreenGui") then
+			sg.Enabled = true
+		end
+	end
+end
+
+-- =================================================================
+-- VIEWPORT MAP SHOWCASE - cycle between viewpoints of key elements
 -- =================================================================
 local vpCamera = viewport.CurrentCamera
 local viewportModel = nil
-local flybyActive = false
-local flybyThread = nil
+local showcaseActive = false
+local showcaseThread = nil
+
+local showcaseViewpoints = {
+	{pos = Vector3.new(250, 560, 180), look = Vector3.new(275, 530, 167), name = "Watchtower"},
+	{pos = Vector3.new(120, 520, 170), look = Vector3.new(110, 502, 159), name = "Fallen Soldiers"},
+	{pos = Vector3.new(50, 560, 280), look = Vector3.new(80, 520, 240), name = "The Forest"},
+	{pos = Vector3.new(230, 530, 70), look = Vector3.new(240, 510, 79), name = "Abandoned Camp"},
+	{pos = Vector3.new(160, 525, 100), look = Vector3.new(149, 505, 88), name = "Old Bonfire"},
+	{pos = Vector3.new(100, 600, 350), look = Vector3.new(31, 501, 200), name = "Abandoned Camp"},
+}
 
 local function loadMapIntoViewport()
 	if viewportModel then viewportModel:Destroy() end
 
-	-- Wait for MapReplicator to clone the map to ReplicatedStorage
 	local mapPreview = ReplicatedStorage:WaitForChild("MapPreview", 30)
 	if not mapPreview then
-		warn("[MainUI] MapPreview not found in ReplicatedStorage")
+		warn("[MainUI] MapPreview not found")
 		return
 	end
 
@@ -73,40 +115,47 @@ local function loadMapIntoViewport()
 	print("[MainUI] Loaded map into viewport: " .. #viewportModel:GetChildren() .. " children")
 end
 
-local function startFlyby()
-	if flybyActive then return end
-	flybyActive = true
+local function startShowcase()
+	if showcaseActive then return end
+	showcaseActive = true
 
 	if not viewportModel then
 		loadMapIntoViewport()
 	end
 
-	flybyThread = task.spawn(function()
-		local angle = 0
-		local radius = 350
-		local centerY = 570
-		local centerX = 31
-		local centerZ = 200
+	showcaseThread = task.spawn(function()
+		local currentIndex = 1
+		local timePerView = 6
 
-		while flybyActive do
-			angle = angle + 0.002
-			local x = centerX + math.cos(angle) * radius
-			local z = centerZ + math.sin(angle) * radius
-			local y = centerY + math.sin(angle * 0.3) * 40
+		while showcaseActive do
+			local vp = showcaseViewpoints[currentIndex]
+			if vp and vpCamera then
+				vpCamera.CFrame = CFrame.new(vp.pos, vp.look)
 
-			if vpCamera then
-				vpCamera.CFrame = CFrame.new(Vector3.new(x, y, z), Vector3.new(centerX, 501, centerZ))
+				local startTime = tick()
+				while tick() - startTime < timePerView and showcaseActive do
+					local progress = (tick() - startTime) / timePerView
+					local drift = math.sin(progress * math.pi) * 15
+					local baseCFrame = CFrame.new(vp.pos, vp.look)
+					local rotatedCFrame = baseCFrame * CFrame.Angles(0, math.rad(drift * 0.5), 0)
+					vpCamera.CFrame = CFrame.new(vp.pos, rotatedCFrame.LookVector * 300 + vp.pos)
+					task.wait(0.03)
+				end
 			end
-			task.wait(0.03)
+
+			currentIndex = currentIndex + 1
+			if currentIndex > #showcaseViewpoints then
+				currentIndex = 1
+			end
 		end
 	end)
 end
 
-local function stopFlyby()
-	flybyActive = false
-	if flybyThread then
-		task.cancel(flybyThread)
-		flybyThread = nil
+local function stopShowcase()
+	showcaseActive = false
+	if showcaseThread then
+		task.cancel(showcaseThread)
+		showcaseThread = nil
 	end
 end
 
@@ -124,7 +173,8 @@ local function showLobby()
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
-	startFlyby()
+	hideACSHUDs()
+	startShowcase()
 end
 
 local function hideLobby()
@@ -137,7 +187,8 @@ local function hideLobby()
 	playerCountLabel.Visible = false
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
-	stopFlyby()
+	stopShowcase()
+	showACSHUDs()
 end
 
 local function showVoting()
@@ -151,7 +202,8 @@ local function showVoting()
 	votingPanel.Visible = true
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
-	startFlyby()
+	hideACSHUDs()
+	startShowcase()
 end
 
 local function showSelected(mapName)
@@ -433,7 +485,7 @@ shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Shop") end)
 mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 
 -- =================================================================
--- INIT: Start in lobby with map flyby
+-- INIT: Start in lobby, hide ACS HUD
 -- =================================================================
 showLobby()
-print("[MainUI] v6 loaded - Hide From The Infected Killer!")
+print("[MainUI] v7 loaded - Hide From The Infected Killer!")
