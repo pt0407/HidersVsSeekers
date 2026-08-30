@@ -16,6 +16,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Teams             = game:GetService("Teams")
 local Debris            = game:GetService("Debris")
 local Lighting          = game:GetService("Lighting")
+local ServerScriptService = game:GetService("ServerScriptService")
+local sss               = ServerScriptService
 
 local TOOLS          = ServerStorage:WaitForChild("TOOLS")
 local Maps           = ServerStorage:WaitForChild("Maps")
@@ -69,7 +71,7 @@ Players.CharacterAutoLoads = false
 
 local function applyPresetSkin(character, player)
 	-- Get the player's selected skin from CoinSystem cache
-	local skinSystem = sss:FindFirstChild("CoinSystem")
+	local skinSystem = ServerScriptService:FindFirstChild("CoinSystem")
 	local selectedSkin = "John"
 	if skinSystem then
 		local skinQuery = ReplicatedStorage:FindFirstChild("SkinQuery")
@@ -306,7 +308,7 @@ local function loadMap()
 	if mapLoaded then return end
 	savedWorkspaceObjects = {}
 	for _, child in ipairs(workspace:GetChildren()) do
-		if not child:IsA("Camera") and not child:IsA("Terrain") then
+		if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "ACS_WorkSpace" and child.Name ~= "DummySpawners" and child.Name ~= "Character Models" and not child:IsA("SpawnLocation") then
 			table.insert(savedWorkspaceObjects, child)
 			child.Parent = ServerStorage
 		end
@@ -744,7 +746,7 @@ endRound = function(message)
 	-- Award coins to winners
 	local isSeekerWin = message:match("Seekers Win")
 	local isHiderWin = message:match("Hiders Win")
-	local coinSystem = sss:FindFirstChild("CoinSystem")
+	local coinSystem = ServerScriptService:FindFirstChild("CoinSystem")
 	if coinSystem then
 		local awardEvent = coinSystem:FindFirstChild("AwardCoins")
 		if awardEvent then
