@@ -1,5 +1,5 @@
--- MainUIHandler v5 - Hide From The Infected Killer!
--- Clean opaque lobby, no ViewportFrame, no ServerStorage access
+-- MainUIHandler v6 - Hide From The Infected Killer!
+-- ViewportFrame loads map from ReplicatedStorage (replicated by MapReplicator server script)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +14,7 @@ local mapVote = ReplicatedStorage:WaitForChild("MapVote")
 
 local gui = script.Parent
 local background = gui:WaitForChild("Background")
+local viewport = gui:WaitForChild("MapViewport")
 local topBar = gui:WaitForChild("TopBar")
 local bottomBar = gui:WaitForChild("BottomBar")
 local gameTitle = gui:WaitForChild("GameTitle")
@@ -50,10 +51,71 @@ local COL_GREEN = Color3.fromRGB(25, 70, 35)
 local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
 
 -- =================================================================
+-- VIEWPORT MAP PREVIEW
+-- =================================================================
+local vpCamera = viewport.CurrentCamera
+local viewportModel = nil
+local flybyActive = false
+local flybyThread = nil
+
+local function loadMapIntoViewport()
+	if viewportModel then viewportModel:Destroy() end
+
+	-- Wait for MapReplicator to clone the map to ReplicatedStorage
+	local mapPreview = ReplicatedStorage:WaitForChild("MapPreview", 30)
+	if not mapPreview then
+		warn("[MainUI] MapPreview not found in ReplicatedStorage")
+		return
+	end
+
+	viewportModel = mapPreview:Clone()
+	viewportModel.Parent = viewport
+	print("[MainUI] Loaded map into viewport: " .. #viewportModel:GetChildren() .. " children")
+end
+
+local function startFlyby()
+	if flybyActive then return end
+	flybyActive = true
+
+	if not viewportModel then
+		loadMapIntoViewport()
+	end
+
+	flybyThread = task.spawn(function()
+		local angle = 0
+		local radius = 350
+		local centerY = 570
+		local centerX = 31
+		local centerZ = 200
+
+		while flybyActive do
+			angle = angle + 0.002
+			local x = centerX + math.cos(angle) * radius
+			local z = centerZ + math.sin(angle) * radius
+			local y = centerY + math.sin(angle * 0.3) * 40
+
+			if vpCamera then
+				vpCamera.CFrame = CFrame.new(Vector3.new(x, y, z), Vector3.new(centerX, 501, centerZ))
+			end
+			task.wait(0.03)
+		end
+	end)
+end
+
+local function stopFlyby()
+	flybyActive = false
+	if flybyThread then
+		task.cancel(flybyThread)
+		flybyThread = nil
+	end
+end
+
+-- =================================================================
 -- STATE MANAGEMENT
 -- =================================================================
 local function showLobby()
 	background.Visible = true
+	viewport.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = true
@@ -62,10 +124,12 @@ local function showLobby()
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
+	startFlyby()
 end
 
 local function hideLobby()
 	background.Visible = false
+	viewport.Visible = false
 	topBar.Visible = false
 	bottomBar.Visible = false
 	gameTitle.Visible = false
@@ -73,10 +137,12 @@ local function hideLobby()
 	playerCountLabel.Visible = false
 	votingPanel.Visible = false
 	selectedOverlay.Visible = false
+	stopFlyby()
 end
 
 local function showVoting()
 	background.Visible = true
+	viewport.Visible = true
 	topBar.Visible = true
 	bottomBar.Visible = true
 	gameTitle.Visible = false
@@ -85,6 +151,7 @@ local function showVoting()
 	votingPanel.Visible = true
 	selectedOverlay.Visible = false
 	timerLabel.Visible = false
+	startFlyby()
 end
 
 local function showSelected(mapName)
@@ -366,7 +433,7 @@ shopBtn.MouseButton1Click:Connect(function() showPlaceholder("Shop") end)
 mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 
 -- =================================================================
--- INIT: Start in lobby
+-- INIT: Start in lobby with map flyby
 -- =================================================================
 showLobby()
-print("[MainUI] v5 loaded - Hide From The Infected Killer!")
+print("[MainUI] v6 loaded - Hide From The Infected Killer!")
