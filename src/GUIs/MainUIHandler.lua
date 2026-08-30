@@ -1,10 +1,9 @@
--- MainUIHandler - handles all MainUI logic
--- Voting, announcements, notifications, timer, buttons, cinematic camera, infection
+-- MainUIHandler - Horror themed UI for Hiders vs Seekers
+-- Voting, announcements, notifications, timer, cinematic camera, infection
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
@@ -26,6 +25,8 @@ local infectionText = infectionOverlay:WaitForChild("InfectionText")
 local infectionProgress = infectionOverlay:WaitForChild("InfectionProgress")
 local infectionBar = infectionProgress:WaitForChild("InfectionBar")
 local cinematicLabel = gui:WaitForChild("CinematicLabel")
+local gameTitle = gui:WaitForChild("GameTitle")
+local gameSubtitle = gui:WaitForChild("GameSubtitle")
 
 local coinsLabel = topBar:WaitForChild("CoinsFrame"):WaitForChild("CoinsLabel")
 local settingsBtn = topBar:WaitForChild("SettingsBtn")
@@ -39,6 +40,14 @@ local votingTimer = votingPanel:WaitForChild("VotingTimer")
 local votingOptions = votingPanel:WaitForChild("VotingOptions")
 local votingResult = votingPanel:WaitForChild("VotingResult")
 
+-- Colors (match UI)
+local COL_RED = Color3.fromRGB(140, 25, 25)
+local COL_RED_BR = Color3.fromRGB(180, 35, 35)
+local COL_GREEN = Color3.fromRGB(25, 70, 35)
+local COL_GREEN_BR = Color3.fromRGB(35, 90, 45)
+local COL_BG_PANEL = Color3.fromRGB(18, 24, 18)
+local COL_BG_DARK = Color3.fromRGB(12, 16, 12)
+
 local voteButtons = {}
 local voteCounts = {}
 for i = 1, 4 do
@@ -48,9 +57,13 @@ for i = 1, 4 do
 	voteButtons[i].MouseButton1Click:Connect(function()
 		mapVote:FireServer(i)
 		for j = 1, 4 do
-			voteButtons[j].BackgroundColor3 = (j == i)
-				and Color3.fromRGB(60, 80, 50)
-			or  Color3.fromRGB(20, 22, 30)
+			if j == i then
+				voteButtons[j].Parent.BackgroundTransparency = 0.1
+				voteButtons[j].TextColor3 = COL_GREEN_BR
+			else
+				voteButtons[j].Parent.BackgroundTransparency = 0.3
+				voteButtons[j].TextColor3 = Color3.fromRGB(200, 210, 195)
+			end
 		end
 	end)
 end
@@ -61,7 +74,7 @@ local function showNotification(text)
 	notifLabel.Text = text
 	notifLabel.Visible = true
 	notifLabel.TextTransparency = 0
-	notifLabel.BackgroundTransparency = 0.5
+	notifLabel.BackgroundTransparency = 0.3
 	if notifHideTask then task.cancel(notifHideTask) end
 	notifHideTask = task.delay(4, function()
 		local tween = TweenService:Create(notifLabel, TweenInfo.new(0.5), {
@@ -95,14 +108,14 @@ end
 
 -- === Cinematic camera system ===
 local cinematicActive = false
-local cinematicConnection = nil
 
 local function startCinematic(mapName)
 	cinematicActive = true
 	cinematicLabel.Visible = true
 	cinematicLabel.Text = mapName
+	gameTitle.Visible = false
+	gameSubtitle.Visible = false
 
-	-- Wait for map to load in workspace
 	task.wait(0.5)
 
 	local map = Workspace:FindFirstChild("Abandoned Camp Map")
@@ -114,21 +127,19 @@ local function startCinematic(mapName)
 
 	-- Camera waypoints across the 5 camp zones
 	local waypoints = {
-		{pos = Vector3.new(-200, 560, 100), look = Vector3.new(-35, 501, -5)},  -- Northern outpost
-		{pos = Vector3.new(100, 560, 150), look = Vector3.new(31, 501, 125)},   -- Central command
-		{pos = Vector3.new(250, 560, 300), look = Vector3.new(200, 501, 250)},  -- Eastern vehicle depot
-		{pos = Vector3.new(-100, 560, 420), look = Vector3.new(-55, 501, 400)}, -- Southern barracks
-		{pos = Vector3.new(-150, 560, 250), look = Vector3.new(-210, 501, 215)},-- Western perimeter
+		{pos = Vector3.new(-200, 560, 100), look = Vector3.new(-35, 501, -5)},
+		{pos = Vector3.new(100, 560, 150), look = Vector3.new(31, 501, 125)},
+		{pos = Vector3.new(250, 560, 300), look = Vector3.new(200, 501, 250)},
+		{pos = Vector3.new(-100, 560, 420), look = Vector3.new(-55, 501, 400)},
+		{pos = Vector3.new(-150, 560, 250), look = Vector3.new(-210, 501, 215)},
 	}
 
 	camera.CameraType = Enum.CameraType.Scriptable
-
 	local duration = 10
 	local timePerWaypoint = duration / #waypoints
 
 	for i, wp in ipairs(waypoints) do
 		if not cinematicActive then break end
-
 		if i == 1 then
 			camera.CFrame = CFrame.new(wp.pos, wp.look)
 		else
@@ -138,7 +149,6 @@ local function startCinematic(mapName)
 			tween:Play()
 			tween.Completed:Wait()
 		end
-
 		if i < #waypoints and cinematicActive then
 			task.wait(timePerWaypoint * 0.3)
 		end
@@ -172,7 +182,6 @@ local function startInfection(duration)
 	})
 	barTween:Play()
 
-	-- Pulsing red effect
 	task.spawn(function()
 		while infectionActive do
 			local pulse = TweenService:Create(infectionOverlay, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
@@ -207,15 +216,12 @@ local function stopInfection()
 	infectionOverlay.BackgroundTransparency = 1
 end
 
--- === Seeker freeze (client-side movement block) ===
-local frozen = false
-
+-- === Seeker freeze (client-side) ===
 local function freezeCharacter()
 	local char = player.Character
 	if not char then return end
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		frozen = true
 		humanoid.WalkSpeed = 0
 		humanoid.JumpPower = 0
 		humanoid.JumpHeight = 0
@@ -223,7 +229,6 @@ local function freezeCharacter()
 end
 
 local function unfreezeCharacter()
-	frozen = false
 	local char = player.Character
 	if not char then return end
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
@@ -240,8 +245,11 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 		votingPanel.Visible = true
 		votingResult.Visible = false
 		votingResult.Text = ""
+		gameTitle.Visible = false
+		gameSubtitle.Visible = false
 		for i = 1, 4 do
-			voteButtons[i].BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+			voteButtons[i].Parent.BackgroundTransparency = 0.3
+			voteButtons[i].TextColor3 = Color3.fromRGB(200, 210, 195)
 			voteCounts[i].Text = "0"
 			voteButtons[i].Text = data.options[i] or ("Option " .. i)
 		end
@@ -259,10 +267,10 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 		votingTimer.Text = ""
 		if data.restart then
 			votingResult.Text = data.winner .. " is not available yet! Revoting..."
-			votingResult.TextColor3 = Color3.fromRGB(255, 100, 50)
+			votingResult.TextColor3 = COL_RED_BR
 		else
 			votingResult.Text = data.winner .. " selected!"
-			votingResult.TextColor3 = Color3.fromRGB(100, 255, 100)
+			votingResult.TextColor3 = COL_GREEN_BR
 		end
 		votingResult.Visible = true
 		task.wait(3)
@@ -270,6 +278,8 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 
 	elseif event == "cinematicStart" then
 		votingPanel.Visible = false
+		gameTitle.Visible = false
+		gameSubtitle.Visible = false
 		task.spawn(startCinematic, data)
 
 	elseif event == "cinematicEnd" then
@@ -290,11 +300,18 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 	elseif event == "timer" then
 		timerLabel.Text = data
 		timerLabel.Visible = true
+		if string.find(data, "Time:") then
+			gameTitle.Visible = false
+			gameSubtitle.Visible = false
+		end
 
 	elseif event == "roundEnd" then
 		showNotification(data)
 		stopInfection()
 		stopCinematic()
+		task.wait(5)
+		gameTitle.Visible = true
+		gameSubtitle.Visible = true
 
 	elseif event == "seekerFreeze" then
 		freezeCharacter()
@@ -307,7 +324,7 @@ gameEvent.OnClientEvent:Connect(function(event, data)
 	end
 end)
 
--- === Button handlers (placeholder panels for now) ===
+-- === Button handlers ===
 local function showPlaceholder(title)
 	showNotification(title .. " - Coming Soon!")
 end
@@ -318,4 +335,4 @@ skinsBtn.MouseButton1Click:Connect(function() showPlaceholder("Skins") end)
 mapsBtn.MouseButton1Click:Connect(function() showPlaceholder("Maps") end)
 notesBtn.MouseButton1Click:Connect(function() showPlaceholder("Notes") end)
 
-print("[MainUI] Handler loaded")
+print("[MainUI] Horror handler loaded")
