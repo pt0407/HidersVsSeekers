@@ -22,6 +22,8 @@ local sss               = ServerScriptService
 local TOOLS          = ServerStorage:WaitForChild("TOOLS")
 local Maps           = ServerStorage:WaitForChild("Maps")
 local abandonedCamp  = Maps:WaitForChild("AbandonedCamp")
+local policeStation  = Maps:WaitForChild("PoliceStation")
+local gunTestRange   = Maps:WaitForChild("GunTestRange")
 local hidersTeam     = Teams:WaitForChild("Hiders")
 local seekersTeam    = Teams:WaitForChild("Seekers")
 local spectatorsTeam = Teams:WaitForChild("Spectators")
@@ -29,9 +31,29 @@ local gameEvent      = ReplicatedStorage:WaitForChild("GameEvent")
 local adminAction    = ReplicatedStorage:WaitForChild("AdminAction")
 local mapVote        = ReplicatedStorage:WaitForChild("MapVote")
 
--- TODO: These will be replaced by the new gun system's weapon giving logic
--- Abandoned Camp = Sniper, Jail = Glock 17
-local SEEKER_WEAPON = "R700"  -- placeholder, will be replaced
+-- Per-map configuration: seeker weapon and infected skin
+local MAP_CONFIG = {
+	["Abandoned Camp"] = {
+		mapFolder     = abandonedCamp,
+		mapChildName  = "Abandoned Camp Map",
+		seekerWeapon  = "R700",
+		seekerSkin    = "Ranger Silas",
+	},
+	["County Jail"] = {
+		mapFolder     = policeStation,
+		mapChildName  = "Police Station Map",
+		seekerWeapon  = "USP",
+		seekerSkin    = "Ranger Silas",
+	},
+	["Gun Test Range"] = {
+		mapFolder     = gunTestRange,
+		mapChildName  = "Gun Test Range Map",
+		seekerWeapon  = "Sniper",
+		seekerSkin    = nil,
+		isTestMap     = true,
+	},
+}
+local currentMapName = nil  -- set when a map is loaded
 
 local ROUND_DURATION      = 120
 local SEEKER_FREEZE_TIME  = 15
@@ -49,11 +71,13 @@ local roundTime      = 0
 local timeSincePing  = 0
 local seekerKills    = {}
 local testingMode    = false
+local bypassMinPlayers = false
 local mapLoaded      = false
 local originalLighting = {}
 local seekerFrozen   = false
 
 local MAP_OPTIONS = {
+	{name = "Gun Test Range", isPlaceholder = false},
 	{name = "Abandoned Camp", isPlaceholder = false},
 	{name = "Placeholder Map 2", isPlaceholder = true},
 	{name = "Placeholder Map 3", isPlaceholder = true},
@@ -306,8 +330,17 @@ local function restoreAtmosphere()
 	end
 end
 
-local function loadMap()
+local function loadMap(mapName)
 	if mapLoaded then return end
+	if not mapName then mapName = "Abandoned Camp" end
+	local cfg = MAP_CONFIG[mapName]
+	if not cfg then
+		warn("[HiderSeeker] Unknown map: " .. tostring(mapName) .. ", defaulting to Abandoned Camp")
+		mapName = "Abandoned Camp"
+		cfg = MAP_CONFIG[mapName]
+	end
+	currentMapName = mapName
+	script:SetAttribute("CurrentMap", mapName)
 	savedWorkspaceObjects = {}
 	for _, child in ipairs(workspace:GetChildren()) do
 		if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "DummySpawners" and child.Name ~= "Character Models" and not child:IsA("SpawnLocation") then
@@ -315,22 +348,25 @@ local function loadMap()
 			child.Parent = ServerStorage
 		end
 	end
-	local mapTemplate = abandonedCamp:FindFirstChild("Abandoned Camp Map")
+	local mapTemplate = cfg.mapFolder:FindFirstChild(cfg.mapChildName)
 	if mapTemplate then mapTemplate:Clone().Parent = workspace end
-	local spawnTemplate = abandonedCamp:FindFirstChild("SpawnPoints")
+	local spawnTemplate = cfg.mapFolder:FindFirstChild("SpawnPoints")
 	if spawnTemplate then spawnTemplate:Clone().Parent = workspace end
 	saveAtmosphere()
 	applyNightAtmosphere()
 	mapLoaded = true
-	script:SetAttribute("CurrentMap", "Abandoned Camp")
-	broadcast("mapLoaded", "AbandonedCamp")
-	print("[HiderSeeker] Map loaded: Abandoned Camp")
+	broadcast("mapLoaded", mapName)
+	print("[HiderSeeker] Map loaded: " .. mapName)
 end
 
 local function unloadMap()
 	if not mapLoaded then return end
-	local map = workspace:FindFirstChild("Abandoned Camp Map")
-	if map then map:Destroy() end
+	local mapName = currentMapName or "Abandoned Camp"
+	local cfg = MAP_CONFIG[mapName]
+	if cfg then
+		local map = workspace:FindFirstChild(cfg.mapChildName)
+		if map then map:Destroy() end
+	end
 	local sp = workspace:FindFirstChild("SpawnPoints")
 	if sp then sp:Destroy() end
 	for _, obj in ipairs(savedWorkspaceObjects) do
@@ -339,9 +375,10 @@ local function unloadMap()
 	savedWorkspaceObjects = {}
 	restoreAtmosphere()
 	mapLoaded = false
+	currentMapName = nil
 	script:SetAttribute("CurrentMap", nil)
-	broadcast("mapUnloaded", "AbandonedCamp")
-	print("[HiderSeeker] Map unloaded: Abandoned Camp")
+	broadcast("mapUnloaded", mapName)
+	print("[HiderSeeker] Map unloaded: " .. mapName)
 end
 
 local function isAdmin(player)
@@ -371,61 +408,66 @@ end
 
 local function handleAdminAction(player, action, arg, arg2)
 	if not isAdmin(player) then return end
-	if action == "testingmode" then
-		testingMode = not testingMode
-		local state = testingMode and "ON" or "OFF"
-		broadcast("notification", "Testing mode: " .. state)
+	if action == "setmap" then
+		if not arg then sendToPlayer(player, "No map specified.") return end
+		if not MAP_CONFIG[arg] then sendToPlayer(player, "Unknown map: " .. arg) return end
+		if mapLoaded then unloadMap() task.wait(0.5) end
+		loadMap(arg)
+		sendToPlayer(player, "Map loaded: " .. arg)
+	elseif action == "unloadmap" then
+		unloadMap()
+		sendToPlayer(player, "Map unloaded.")
+	elseif action == "startround" then
+		if roundActive then sendToPlayer(player, "A round is already active.") return end
+		sendToPlayer(player, "Starting round...")
+		startRound()
+	elseif action == "endround" then
+		if not roundActive then sendToPlayer(player, "No active round to end.") return end
+		endRound("Round ended by admin.")
+	elseif action == "bypassmin" then
+		bypassMinPlayers = not bypassMinPlayers
+		sendToPlayer(player, "Min players bypass: " .. (bypassMinPlayers and "ON" or "OFF"))
 	elseif action == "team" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		if not arg then return end
 		local teamName = arg:lower()
 		if teamName == "hiders" or teamName == "hider" then switchTeam(player, "Hiders")
 		elseif teamName == "seekers" or teamName == "seeker" then switchTeam(player, "Seekers")
 		elseif teamName == "spectators" or teamName == "spectator" or teamName == "spec" then switchTeam(player, "Spectators")
 		else sendToPlayer(player, "Unknown team.") end
-	elseif action == "setteam" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		local targetName = arg
-		local teamName = arg2
-		if not targetName or not teamName then return end
-		local targetPlayer
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p.Name:lower() == targetName:lower() then targetPlayer = p break end
+	elseif action == "giveweapon" then
+		if not arg then sendToPlayer(player, "No weapon specified.") return end
+		local lib = game:GetService("ReplicatedStorage"):FindFirstChild("Library")
+		if lib then
+			local ok, library = pcall(function() return require(lib) end)
+			if ok and library and library.WeaponsHandler then
+				library.WeaponsHandler.GivePlayerWeapons(player, {arg})
+				sendToPlayer(player, "Given weapon: " .. arg)
+			else
+				sendToPlayer(player, "Gun system not loaded yet.")
+			end
+		else
+			sendToPlayer(player, "Gun system Library not found.")
 		end
-		if not targetPlayer then sendToPlayer(player, "Player not found: " .. tostring(targetName)) return end
-		local tn = teamName:lower()
-		if tn == "hiders" or tn == "hider" then switchTeam(targetPlayer, "Hiders") sendToPlayer(player, targetPlayer.Name .. " set to Hiders")
-		elseif tn == "seekers" or tn == "seeker" then switchTeam(targetPlayer, "Seekers") sendToPlayer(player, targetPlayer.Name .. " set to Seekers")
-		elseif tn == "spectators" or tn == "spectator" or tn == "spec" then switchTeam(targetPlayer, "Spectators") sendToPlayer(player, targetPlayer.Name .. " set to Spectators")
-		else sendToPlayer(player, "Unknown team: " .. teamName) end
-	elseif action == "give" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		if not arg then return end
-		giveWeapon(player, arg)
-	elseif action == "startround" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		if roundActive then sendToPlayer(player, "A round is already active.") return end
-		sendToPlayer(player, "Starting round...")
-		startRound()
-	elseif action == "endround" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		if not roundActive then sendToPlayer(player, "No active round to end.") return end
-		endRound("Round ended by admin.")
+	elseif action == "clearweapons" then
+		local lib = game:GetService("ReplicatedStorage"):FindFirstChild("Library")
+		if lib then
+			local ok, library = pcall(function() return require(lib) end)
+			if ok and library and library.WeaponsHandler then
+				local weapons = library.WeaponsHandler.GetPlayerWeapons(player)
+				if weapons then
+					for _, w in ipairs(weapons) do
+						if w.WeaponTool then w.WeaponTool:Destroy() end
+					end
+				end
+			end
+		end
+		sendToPlayer(player, "Weapons cleared.")
 	elseif action == "respawn" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		loadCharacter(player)
 		sendToPlayer(player, "Respawning...")
 	elseif action == "ping" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
 		pingAllPlayers()
-	elseif action == "loadmap" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		loadMap()
-		sendToPlayer(player, "Map loaded.")
-	elseif action == "unloadmap" then
-		if not testingMode then sendToPlayer(player, "Testing mode is OFF. Enable it first.") return end
-		unloadMap()
-		sendToPlayer(player, "Map unloaded.")
+		sendToPlayer(player, "Pinged all players.")
 	end
 end
 
@@ -652,7 +694,7 @@ startRound = function()
 end
 
 startVoting = function()
-	while #Players:GetPlayers() < MIN_PLAYERS do
+	while not bypassMinPlayers and #Players:GetPlayers() < MIN_PLAYERS do
 		broadcast("timer", "Waiting for players...")
 		task.wait(1)
 	end
