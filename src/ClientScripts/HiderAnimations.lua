@@ -1,7 +1,7 @@
 --[[
 	HiderAnimations
 	Replaces default character animations for players on the Hiders team.
-	Seekers keep ACS default animations.
+	Seekers use the new gun system's animations.
 
 	Damage states:
 	  0 hits: Healthy (can crouch with C/Ctrl)
@@ -27,21 +27,8 @@ if not player.Team or player.Team.Name ~= "Hiders" then
 	return
 end
 
--- Disable ACS_Client for hiders — they have no weapons and ACS
--- stance/crouch animations interfere with hider animations.
-local acsClient = character:FindFirstChild("ACS_Client")
-if acsClient then
-	-- Disable the ACS_Framework LocalScript (main ACS client logic)
-	local framework = acsClient:FindFirstChild("ACS_Framework")
-	if framework and framework:IsA("LocalScript") then
-		framework.Disabled = true
-	end
-	-- Disable MedSys scripts too
-	local medFx = acsClient:FindFirstChild("MedSys_FX")
-	if medFx and medFx:IsA("LocalScript") then medFx.Disabled = true end
-	local medClient = acsClient:FindFirstChild("MedSys_Client")
-	if medClient and medClient:IsA("BaseScript") then medClient.Disabled = true end
-end
+-- (ACS_Client has been removed from the game. No need to disable it
+-- for hiders anymore. The new gun system handles seeker-only weapons.)
 
 -- Wait for the default Animate script
 local animate = character:WaitForChild("Animate", 10)

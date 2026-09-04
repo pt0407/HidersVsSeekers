@@ -97,41 +97,9 @@ echoSound.SoundId = "rbxassetid://138084050" -- distant gunshot/echo
 echoSound.Volume = 0.3
 echoSound.Parent = Workspace
 
-local atirarEvent = ReplicatedStorage:FindFirstChild("ACS_Engine")
-	and ReplicatedStorage.ACS_Engine:FindFirstChild("Events")
-	and ReplicatedStorage.ACS_Engine.Events:FindFirstChild("Atirar")
-
-if atirarEvent then
-	atirarEvent.OnClientEvent:Connect(function()
-		-- Only play echo for hiders (not the shooter)
-		if player.Team and player.Team.Name == "Hiders" then
-			-- Find nearest seeker position for 3D audio
-			local char = player.Character
-			if not char then return end
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if not hrp then return end
-			
-			local nearestSeekerDist = math.huge
-			for _, p in ipairs(Players:GetPlayers()) do
-				if p.Team and p.Team.Name == "Seekers" and p.Character then
-					local sHrp = p.Character:FindFirstChild("HumanoidRootPart")
-					if sHrp then
-						local dist = (sHrp.Position - hrp.Position).Magnitude
-						if dist < nearestSeekerDist then
-							nearestSeekerDist = dist
-						end
-					end
-				end
-			end
-			
-			-- Volume based on distance (closer = louder)
-			if nearestSeekerDist < 200 then
-				echoSound.Volume = math.clamp(1 - (nearestSeekerDist / 200), 0.1, 0.6)
-				echoSound:Play()
-			end
-		end
-	end)
-end
+-- TODO: Re-wire gunshot echo to new gun system's shoot event after port
+-- (ACS Atirar event removed. The gunshot echo for hiders will be
+--  re-wired to the new gun system's remote event once ported.)
 
 ----------------------------------------------------------------
 -- Kill Cam

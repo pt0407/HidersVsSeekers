@@ -2,7 +2,7 @@
 	GameUI
 	Client-side HUD for the Hider/Seeker game.
 	Shows team indicator, spectate button,
-	and hides ACS HUD for non-seekers.
+	Forces first-person mode during active rounds.
 	Timer/notifications are handled by AnnouncementGui.
 ]]
 
@@ -82,44 +82,25 @@ player:GetPropertyChangedSignal("Team"):Connect(updateTeamLabel)
 updateTeamLabel()
 
 ----------------------------------------------------------------
--- Hide ACS GunHUD for hiders/spectators
--- The ACS StatusUI shows a gun HUD at the bottom by default.
--- We hide it when the player is not a seeker with a weapon.
+-- Force first person for hiders AND seekers (no zoom out / 3rd person)
+-- TODO: Re-wire HUD visibility to new gun system's MainHud after port
 ----------------------------------------------------------------
 
 local RunService = game:GetService("RunService")
 local playerGui = player:WaitForChild("PlayerGui")
 
 RunService.RenderStepped:Connect(function()
-	local statusUI = playerGui:FindFirstChild("StatusUI")
-	if not statusUI then return end
-
 	local isSeeker = player.Team and player.Team.Name == "Seekers"
 	local isHider  = player.Team and player.Team.Name == "Hiders"
-	local hasWeapon = false
-	if player.Character then
-		for _, child in ipairs(player.Character:GetChildren()) do
-			if child:IsA("Tool") then
-				hasWeapon = true
-				break
-			end
-		end
+
+	-- Force first person only when actively in a round (not in lobby/voting/menu)
+	local mainUI = playerGui:FindFirstChild("MainUI")
+	local inLobby = false
+	if mainUI then
+		local bg = mainUI:FindFirstChild("Background")
+		if bg then inLobby = bg.Visible end
 	end
-
-	local shouldHide = not (isSeeker and hasWeapon)
-
-	local gunHUD = statusUI:FindFirstChild("GunHUD")
-	if gunHUD then
-		gunHUD.Visible = not shouldHide
-	end
-
-	local mainFrame = statusUI:FindFirstChild("MainFrame")
-	if mainFrame then
-		mainFrame.Visible = not shouldHide
-	end
-
-	-- Force first person for hiders AND seekers (no zoom out / 3rd person)
-	local isPlaying = isSeeker or isHider
+	local isPlaying = (isSeeker or isHider) and not inLobby
 	player.CameraMode = isPlaying and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
 end)
 

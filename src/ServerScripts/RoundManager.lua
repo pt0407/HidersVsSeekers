@@ -5,7 +5,7 @@
 	- Seekers frozen for first 15 seconds (infection phase: 2:00 to 1:45)
 	- After voting ends, 10s cinematic camera flythrough before spawning
 	- Every 30 seconds all alive players are pinged (highlight through walls)
-	- Seekers: forced gun equip (R700 hunting rifle)
+	- Seekers: equipped with gun system weapon (Sniper for Abandoned Camp, Glock 17 for Jail)
 	- Hiders: 120 HP, flashlight, eliminated on death (out for the round)
 	- Seekers win by eliminating all hiders; Hiders win by surviving the timer
 ]]
@@ -29,7 +29,9 @@ local gameEvent      = ReplicatedStorage:WaitForChild("GameEvent")
 local adminAction    = ReplicatedStorage:WaitForChild("AdminAction")
 local mapVote        = ReplicatedStorage:WaitForChild("MapVote")
 
-local SEEKER_WEAPON = "R700"
+-- TODO: These will be replaced by the new gun system's weapon giving logic
+-- Abandoned Camp = Sniper, Jail = Glock 17
+local SEEKER_WEAPON = "R700"  -- placeholder, will be replaced
 
 local ROUND_DURATION      = 120
 local SEEKER_FREEZE_TIME  = 15
@@ -308,7 +310,7 @@ local function loadMap()
 	if mapLoaded then return end
 	savedWorkspaceObjects = {}
 	for _, child in ipairs(workspace:GetChildren()) do
-		if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "ACS_WorkSpace" and child.Name ~= "DummySpawners" and child.Name ~= "Character Models" and not child:IsA("SpawnLocation") then
+		if not child:IsA("Camera") and not child:IsA("Terrain") and child.Name ~= "DummySpawners" and child.Name ~= "Character Models" and not child:IsA("SpawnLocation") then
 			table.insert(savedWorkspaceObjects, child)
 			child.Parent = ServerStorage
 		end
@@ -320,6 +322,7 @@ local function loadMap()
 	saveAtmosphere()
 	applyNightAtmosphere()
 	mapLoaded = true
+	script:SetAttribute("CurrentMap", "Abandoned Camp")
 	broadcast("mapLoaded", "AbandonedCamp")
 	print("[HiderSeeker] Map loaded: Abandoned Camp")
 end
@@ -336,6 +339,7 @@ local function unloadMap()
 	savedWorkspaceObjects = {}
 	restoreAtmosphere()
 	mapLoaded = false
+	script:SetAttribute("CurrentMap", nil)
 	broadcast("mapUnloaded", "AbandonedCamp")
 	print("[HiderSeeker] Map unloaded: Abandoned Camp")
 end
@@ -361,25 +365,8 @@ local function switchTeam(player, teamName)
 end
 
 local function giveWeapon(player, weaponName)
-	local toolTemplate = TOOLS:FindFirstChild(weaponName)
-	if not toolTemplate then sendToPlayer(player, "Weapon not found: " .. tostring(weaponName)) return end
-	if player.Backpack then
-		for _, t in ipairs(player.Backpack:GetChildren()) do
-			if t:IsA("Tool") then t:Destroy() end
-		end
-	end
-	if player.Character then
-		for _, t in ipairs(player.Character:GetChildren()) do
-			if t:IsA("Tool") then t:Destroy() end
-		end
-	end
-	local newTool = toolTemplate:Clone()
-	newTool.CanBeDropped = false
-	newTool.Parent = player.Backpack
-	if player.Character and player.Character:FindFirstChild("Humanoid") then
-		player.Character.Humanoid:EquipTool(newTool)
-	end
-	sendToPlayer(player, "Given weapon: " .. weaponName)
+	-- TODO: Re-wire to new gun system. Old ACS tools have been removed.
+	sendToPlayer(player, "Weapon giving is disabled until new gun system is ported.")
 end
 
 local function handleAdminAction(player, action, arg, arg2)
@@ -476,11 +463,10 @@ local function clearTools(player)
 end
 
 local function giveSeekerWeapon(player)
-	local toolTemplate = TOOLS:FindFirstChild(SEEKER_WEAPON)
-	if not toolTemplate then return end
-	clearTools(player)
-	local newTool = toolTemplate:Clone()
-	newTool.Parent = player.Backpack
+	-- TODO: Re-wire to new gun system. The old ACS tools have been removed.
+	-- The new gun system handles weapon giving via its own framework
+	-- (ReplicatedStorage.Library / ServerScriptService.Weapons).
+	-- For now, just add the SeekerFlashlight to the head.
 	if player.Character then
 		local head = player.Character:FindFirstChild("Head")
 		if head then
@@ -498,14 +484,6 @@ local function giveSeekerWeapon(player)
 			end
 		end
 	end
-	if player.Character and player.Character:FindFirstChild("Humanoid") then
-		player.Character.Humanoid:EquipTool(newTool)
-	end
-	newTool.Unequipped:Connect(function()
-		if newTool.Parent == player.Backpack and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
-			player.Character.Humanoid:EquipTool(newTool)
-		end
-	end)
 end
 
 local function freezeSeekers()

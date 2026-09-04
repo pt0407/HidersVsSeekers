@@ -139,19 +139,11 @@ local function stopFog()
 end
 
 ----------------------------------------------------------------
--- Muzzle flash detection (ACS fires Atirar event on each shot)
+-- Muzzle flash detection
+-- TODO: Re-wire to new gun system's shoot event after port
 ----------------------------------------------------------------
-
-local atirarEvent = ReplicatedStorage:FindFirstChild("ACS_Engine")
-	and ReplicatedStorage.ACS_Engine:FindFirstChild("Events")
-	and ReplicatedStorage.ACS_Engine.Events:FindFirstChild("Atirar")
-
-if atirarEvent then
-	atirarEvent.OnClientEvent:Connect(function()
-		-- Gunshots briefly illuminate the area for the shooter
-		muzzleFlashUntil = os.clock() + MUZZLE_FLASH_TIME
-	end)
-end
+-- (ACS Atirar event removed. Muzzle flash boost will be re-wired
+--  to the new gun system's remote event once ported.)
 
 ----------------------------------------------------------------
 -- Event wiring
